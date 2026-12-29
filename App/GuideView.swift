@@ -30,8 +30,8 @@ struct InstallSection: View {
         let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
         message = ok ? "" : "아이폰의 설정 → 알림 → 가계부에서 알림을 허용해 주세요."
         await refresh()
-        // 허용한 직후에는 아직 반영되지 않아 예약이 거절될 수 있다.
-        for _ in 0..<10 where ok && next == nil {
+        // 허용한 직후에는 아직 반영되지 않아 예약이 거절될 수 있다. 바쁜 기기에서는 수십 초가 걸린다.
+        for _ in 0..<60 where ok && next == nil {
             try? await Task.sleep(for: .seconds(1))
             await refresh()
         }

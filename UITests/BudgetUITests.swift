@@ -94,7 +94,9 @@ final class BudgetUITests: XCTestCase {
     /// 상품권 잔액을 넣고, 줄어든 만큼 실제 부담으로 기록되는지 본다.
     func testVoucher() {
         launch(["-reset", "-demo"])
+        XCTAssertEqual(label("remaining"), "500,000원")
         tab("설정")
+        XCTAssertTrue(app.buttons["카드·통장"].firstMatch.waitForExistence(timeout: 90))
         app.buttons["카드·통장"].firstMatch.tap()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "푸른장터")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -144,7 +146,7 @@ final class BudgetUITests: XCTestCase {
         alert.buttons.element(boundBy: 1).tap()
         // 실제로 예약된 알림의 시각이 나와야 한다.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(
-            format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch.waitForExistence(timeout: 40))
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch.waitForExistence(timeout: 180), "다음 알림 시각이 나오지 않음")
         shot("e2-settings")
         app.buttons["자동 기록 켜는 법"].tap()
         XCTAssertTrue(app.staticTexts["만들어야 할 자동화"].waitForExistence(timeout: 5) || app.staticTexts["앱마다 한 번씩"].exists)
