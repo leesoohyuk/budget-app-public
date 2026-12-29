@@ -10,10 +10,6 @@ on:
         description: 아이폰 설치 파일도 만들기
         type: boolean
         default: true
-      prepare:
-        description: 가상 아이폰의 시스템 파일을 미리 묶어 두기
-        type: boolean
-        default: false
 permissions:
   contents: read
 # 맥을 기다리고 가상 아이폰을 켜는 시간이 테스트보다 훨씬 길다. 맥 한 대에서 한 번만 준비하고 이어서 돌린다.
@@ -69,32 +65,32 @@ jobs:
           xcodebuild build-for-testing -project Budget.xcodeproj -scheme Budget \
             -destination "generic/platform=iOS Simulator" -derivedDataPath build/test \
             ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -quiet
-      - name: 가상 아이폰 시스템 파일 묶기
-        if: inputs.prepare
-        timeout-minutes: 15
-        continue-on-error: true
-        run: |
-          xcrun simctl runtime 2>&1 | tail -25 || true
-          xcrun simctl runtime dyld_shared_cache 2>&1 | tail -15 || true
-          time perl -e 'alarm shift; exec @ARGV' 720 xcrun simctl runtime dyld_shared_cache update --all
       - name: 가상 아이폰 켜기
         timeout-minutes: 12
         run: |
           set -eo pipefail
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")
+          # 맥에 미리 준비된 가장 새 iOS를 쓴다. 옛 버전은 처음 켤 때 훨씬 오래 걸린다.
+          cat > pick.py <<'PY'
+          import json, re, sys
+          found = []
+          for key, devices in json.load(sys.stdin)["devices"].items():
+              version = re.fullmatch(r".*SimRuntime\.iOS-(\d+)-(\d+)", key)
+              phones = [d for d in devices if d["name"].startswith("iPhone")]
+              if version and phones:
+                  found.append((int(version[1]), int(version[2]), phones[0]["name"], phones[0]["udid"]))
+          best = max(found)
+          print(best, file=sys.stderr)
+          print(best[3])
+          PY
+          ID=$(xcrun simctl list devices available -j | python3 pick.py)
           echo "SIM=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID"
           xcrun simctl bootstatus "$ID" | tail -1
-          # 켠 직후에는 뒷작업이 많아 알림 허용 창 같은 것이 몇 분씩 늦는다. 맥이 한가해질 때까지 최대 5분 기다린다.
-          for i in $(seq 20); do
-            sleep 15; LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "바쁜 정도 $LOAD"
+          # 켠 직후의 뒷작업이 줄기를 최대 2분 기다린다. 줄지 않아도 테스트는 시작한다.
+          for i in 1 2 3 4 5 6 7 8; do
+            sleep 15; LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "밀린 작업 $LOAD"
             if [ "$LOAD" -lt 8 ]; then break; fi
           done
-          # 무엇이 바쁜지 남긴다.
-          ls -la /Library/Developer/CoreSimulator/Caches/dyld/* 2>/dev/null | head -20 || true
-          ps -Aro state,%cpu,comm | awk 'NR>1{n[$1]++} END{for(k in n) print "상태", k, n[k]}'
-          ps -Aro %cpu,state,comm | head -15
-          ps -Ao comm | grep -c RuntimeRoot || true
       - name: 테스트 실행기 만들기
         # 쓰는 법: run-test.sh 이름 제한시간(초) 테스트... 멈춰도 제한 시간에 끊고 기록과 사진을 남긴다.
         run: |
