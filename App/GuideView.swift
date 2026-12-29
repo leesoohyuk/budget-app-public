@@ -36,12 +36,16 @@ struct InstallSection: View {
         message = ok ? "알림을 예약하는 중입니다." : "아이폰의 설정 → 알림 → 가계부에서 알림을 허용해 주세요."
         var problem = await refresh()
         // 허용한 직후에는 아직 반영되지 않아 예약이 거절될 수 있다. 바쁜 기기에서는 수십 초가 걸린다.
-        for _ in 0..<60 where ok && next == nil {
+        for count in 1...60 where ok && next == nil {
             try? await Task.sleep(for: .seconds(1))
+            // 허용은 됐는데 시스템이 계속 거절할 때가 있어 다시 등록한다. 이미 답한 뒤라 창은 또 뜨지 않는다.
+            if count % 10 == 0 {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            }
             problem = await refresh()
         }
         guard ok else { return }
-        message = next != nil ? "" : "알림을 예약하지 못했습니다. 잠시 뒤 다시 눌러 주세요." + (problem.map { " (\($0))" } ?? "")
+        message = next != nil ? "" : "알림을 예약하지 못했습니다. 앱을 껐다 켜고 다시 눌러 주세요." + (problem.map { " (\($0))" } ?? "")
     }
 }
 

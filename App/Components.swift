@@ -147,6 +147,8 @@ struct EntryRow: View {
             }
             .opacity(counted ? 1 : 0.55)
         }
+        // 이게 없으면 글자가 있는 곳만 눌리고, 가게 이름과 금액 사이의 빈 곳은 눌리지 않는다.
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

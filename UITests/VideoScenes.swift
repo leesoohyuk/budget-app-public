@@ -379,7 +379,14 @@ final class VideoScenes: XCTestCase {
         let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "다음 알림")).firstMatch
         for _ in 0..<30 where !next.exists { Thread.sleep(forTimeInterval: 5) }
         log("check", "다음 알림", "시각이 나옴", next.exists ? next.label : "안 나옴")
-        if !next.exists { different.append("12 다음 알림 안 나옴") }
-        say("예약한 시각이 보입니다.", 4)
+        if next.exists { say("예약한 시각이 보입니다.", 4); return }
+        different.append("12 다음 알림 안 나옴")
+        app.swipeUp()
+        say("아이폰이 예약을 거절했습니다. 앱을 껐다 켜 봅니다.", 4)
+        launch(["-demo", "-expiring"])
+        tab("설정"); app.swipeUp()
+        _ = next.waitForExistence(timeout: 60)
+        log("check", "다시 켠 뒤 다음 알림", "시각이 나옴", next.exists ? next.label : "안 나옴")
+        say("앱을 다시 켠 뒤의 화면입니다.", 4)
     }
 }
