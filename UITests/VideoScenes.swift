@@ -11,6 +11,16 @@ final class VideoScenes: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    private var launching = false
+    private var launchFailed = false
+
+    override func record(_ issue: XCTIssue) {
+        if launching {
+            launchFailed = true
+            print("RESULT \(number) 다시 켬:", issue.compactDescription)
+        } else { super.record(issue) }
+    }
+
     // MARK: 녹화와 기록
 
     private func log(_ kind: String, _ parts: String...) {
@@ -51,7 +61,18 @@ final class VideoScenes: XCTestCase {
     private func launch(_ extra: [String], feed: [String] = []) {
         app.launchArguments = ["-uitest", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"] + extra
         app.launchEnvironment["FEED"] = feed.joined(separator: "||")
-        app.launch()
+        // 느린 맥에서는 앞 장면의 앱을 끄지 못할 때가 있어 다시 켠다.
+        launching = true
+        continueAfterFailure = true
+        for _ in 0..<4 {
+            launchFailed = false
+            app.launch()
+            if !launchFailed { break }
+            Thread.sleep(forTimeInterval: 8)
+        }
+        launching = false
+        continueAfterFailure = false
+        XCTAssertFalse(launchFailed, "앱을 켜지 못함")
         _ = app.staticTexts["remaining"].waitForExistence(timeout: 60)
     }
 
@@ -84,6 +105,16 @@ final class VideoScenes: XCTestCase {
     }
     private func tab(_ name: String) { press(app.tabBars.buttons[name], name + " 탭") }
 
+    /// 느린 맥에서는 눌러도 입력칸이 늦게 열린다. 열릴 때까지 기다리고, 안 열리면 다시 누른다.
+    private func type(_ text: String, into input: XCUIElement) {
+        for _ in 0..<4 {
+            for _ in 0..<16 where (input.value(forKey: "hasKeyboardFocus") as? Bool) != true { Thread.sleep(forTimeInterval: 0.5) }
+            if (input.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            input.tap()
+        }
+        input.typeText(text)
+    }
+
     private func write(_ text: String, in id: String, clear: Bool = false) {
         let field = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier == %@ OR label == %@", id, id)).element(boundBy: 0)
@@ -91,9 +122,9 @@ final class VideoScenes: XCTestCase {
         press(input, "입력칸")
         if clear {
             input.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10))
+            type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10), into: input)
         }
-        input.typeText(text)
+        type(text, into: input)
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -123,7 +154,7 @@ final class VideoScenes: XCTestCase {
         let field = app.descendants(matching: .any)["notice"]
         XCTAssertTrue(field.waitForExistence(timeout: 60))
         field.tap()
-        field.typeText(text)
+        type(text, into: field)
         press(app.buttons["recordNotice"], "기록")
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 60), "결과 창 없음")
@@ -300,7 +331,7 @@ final class VideoScenes: XCTestCase {
         let search = app.searchFields.firstMatch
         for _ in 0..<2 where !search.exists { app.swipeDown() }
         press(search, "찾기")
-        search.typeText("영화관\n")
+        type("영화관\n", into: search)
         say("가게 이름으로 찾습니다.", 3)
         tab("계획"); pressRow("식비")
         say("분류마다 쓸 수 있는 돈을 비율이나 금액으로 정합니다.", 4)
