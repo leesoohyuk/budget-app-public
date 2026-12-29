@@ -1,0 +1,228 @@
+import XCTest
+
+final class BudgetUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ extra: [String]) {
+        app.launchArguments = ["-uitest", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"] + extra
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func tab(_ name: String) { app.tabBars.buttons[name].tap() }
+
+    private func label(_ id: String) -> String {
+        let element = app.staticTexts[id]
+        XCTAssertTrue(element.waitForExistence(timeout: 10), id)
+        return element.label
+    }
+
+    func testDemoScreens() {
+        launch(["-reset", "-demo"])
+        XCTAssertEqual(label("remaining"), "500,000원")
+        shot("1-home")
+        app.swipeUp()
+        shot("2-home-bottom")
+        tab("내역"); shot("3-entries")
+        tab("계획"); shot("4-plan")
+        app.swipeUp(); shot("5-plan-bottom")
+        tab("설정"); shot("6-settings")
+        app.buttons["예외 규칙"].tap()
+        app.buttons["규칙 추가"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("7-rule")
+    }
+
+    /// 자동으로 기록된 거래를 보고, 애매한 알림을 확인함에서 하나씩 정리한다.
+    func testInbox() {
+        launch(["-reset", "-demo", "-notices"])
+        XCTAssertEqual(label("remaining"), "492,200원")
+        shot("n1-home")
+        app.buttons["확인할 알림 5개"].tap()
+        XCTAssertTrue(app.staticTexts["확인하기 전에는 합계에 들어가지 않습니다."].waitForExistence(timeout: 5))
+        shot("n2-inbox")
+
+        open("카드값으로", then: "카드값이에요", picture: "n3-card")
+        open("같은 결제일", then: "같은 결제예요", picture: "n4-same")
+        open("원래 결제를", then: "환불로 기록할게요", picture: "n5-refund")
+        open("내 통장끼리", then: "내 통장끼리 옮겼어요", picture: "n6-move")
+        open("읽지 못한", then: "직접 고쳐서 기록", picture: "n7-unread")
+        let amount = app.textFields["amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap(); amount.typeText("17000")
+        app.buttons["save"].tap()
+        XCTAssertTrue(app.staticTexts["확인할 알림이 없습니다"].waitForExistence(timeout: 5))
+        tab("홈")
+        // 492,200 + 환불 12,000 - 해외결제 17,000. 카드값, 중복, 이동은 세지 않는다.
+        XCTAssertEqual(label("remaining"), "487,200원")
+
+        tab("확인함")
+        app.buttons["알림 글 붙여넣기"].tap()
+        let notice = app.descendants(matching: .any)["notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        notice.tap(); notice.typeText("분식집에서 7,200원 결제")
+        app.buttons["recordNotice"].tap()
+        let done = app.alerts.buttons["확인"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        shot("n8-paste")
+        done.tap()
+        tab("홈")
+        XCTAssertEqual(label("remaining"), "480,000원")
+        app.swipeUp()
+        shot("n9-home")
+    }
+
+    /// 상품권 잔액을 넣고, 줄어든 만큼 실제 부담으로 기록되는지 본다.
+    func testVoucher() {
+        launch(["-reset", "-demo"])
+        tab("설정")
+        app.buttons["카드·통장"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "푸른장터")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let actual = app.textFields["actual"]
+        XCTAssertTrue(actual.waitForExistence(timeout: 5))
+        actual.tap(); actual.typeText("100000")
+        shot("v1-charge")
+        app.buttons["100,000원 충전한 것으로 기록"].tap()
+        actual.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        actual.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "80000")
+        let spent = app.buttons["20,000원 쓴 것으로 기록"]
+        XCTAssertTrue(spent.waitForExistence(timeout: 5))
+        shot("v2-spent")
+        spent.tap()
+        app.buttons["닫기"].tap()
+        tab("홈")
+        // 500,000원에서 상품권 20,000원의 실제 부담 18,000원만 빠진다.
+        XCTAssertEqual(label("remaining"), "482,000원")
+        let title = app.staticTexts["상품권 잔액"]
+        for _ in 0..<4 where !title.isHittable { app.swipeUp() }
+        XCTAssertTrue(title.exists)
+        shot("v3-home")
+        app.swipeUp()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "푸른장터 사용")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["상품권 금액"].waitForExistence(timeout: 5))
+        shot("v4-entry")
+    }
+
+    /// 만료가 가까우면 홈에 보이고, 알림을 켜면 실제로 예약되는지 본다.
+    func testExpiryAndGuide() {
+        launch(["-reset", "-demo", "-expiring"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "만료됩니다")).firstMatch
+            .waitForExistence(timeout: 5))
+        shot("e1-home")
+        tab("설정")
+        app.swipeUp()
+        let allow = app.buttons["만료 알림 켜기"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        shot("e2-before")
+        allow.tap()
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 40))
+        alert.buttons.element(boundBy: 1).tap()
+        // 실제로 예약된 알림의 시각이 나와야 한다.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch.waitForExistence(timeout: 40))
+        shot("e2-settings")
+        app.buttons["자동 기록 켜는 법"].tap()
+        XCTAssertTrue(app.staticTexts["만들어야 할 자동화"].waitForExistence(timeout: 5) || app.staticTexts["앱마다 한 번씩"].exists)
+        shot("e3-guide")
+    }
+
+    private func open(_ row: String, then button: String, picture: String) {
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", row)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), row)
+        item.tap()
+        let choice = app.buttons[button]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), button)
+        shot(picture)
+        choice.tap()
+    }
+
+    /// 홈 화면에서 결제가 올 때마다 아일랜드가 크게 펼쳐지는지 본다. 움직임은 녹화 영상으로 확인한다.
+    func testIsland() {
+        launch(["-reset", "-demo"])
+        tab("설정")
+        app.swipeUp()
+        app.buttons["자동 기록 점검"].tap()
+        let later = app.buttons["5초 뒤 가짜 결제 80,000원"]
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // 시뮬레이터가 바쁘면 시스템이 펼침을 건너뛰기도 해서, 매번 펼쳐지는지는 실제 폰에서 확인한다.
+        var expanded = 0
+        for round in 0..<3 {
+            XCTAssertTrue(later.waitForExistence(timeout: 5))
+            later.tap()
+            XCUIDevice.shared.press(.home)
+            // "남은 돈"은 펼쳐진 모습에만 있다.
+            let opened = home.staticTexts["남은 돈"].waitForExistence(timeout: 15)
+            print("RESULT \(round + 1)번째 \(opened ? "펼쳐짐" : "안 펼쳐짐")")
+            if opened {
+                expanded += 1
+                XCTAssertTrue(home.staticTexts["420,000원"].waitForExistence(timeout: 5), "\(round + 1)번째 남은 돈이 다름")
+            } else {
+                XCTAssertTrue(home.staticTexts["-80,000원"].exists, "\(round + 1)번째 결제가 아일랜드에 나오지 않음")
+            }
+            shot("i-expanded")
+            Thread.sleep(forTimeInterval: 6)
+            shot("i-compact")
+            app.activate()
+        }
+        XCTAssertGreaterThan(expanded, 0, "한 번도 펼쳐지지 않음")
+    }
+
+    /// 빈 앱에서 시작해 수입, 지출, 하루 예산을 넣고 껐다 켜도 남는지 본다.
+    func testFirstUseFlow() {
+        launch(["-reset"])
+        XCTAssertEqual(label("remaining"), "0원")
+        shot("a-empty")
+
+        tab("계획")
+        app.buttons["수입 추가"].tap()
+        let name = app.textFields["planName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("Pay")
+        let planAmount = app.textFields["planAmount"]
+        planAmount.tap(); planAmount.typeText("100000")
+        XCTAssertEqual(planAmount.value as? String, "100,000")
+        app.buttons["savePlan"].tap()
+
+        tab("홈")
+        XCTAssertEqual(label("remaining"), "100,000원")
+        XCTAssertFalse(app.staticTexts["dailyLeft"].exists, "하루 예산 0원이면 숨긴다")
+
+        app.buttons["addEntry"].tap()
+        let amount = app.textFields["amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["save"].isEnabled)
+        amount.tap(); amount.typeText("5500")
+        let merchant = app.textFields["merchant"]
+        merchant.tap(); merchant.typeText("Cafe")
+        shot("b-editor")
+        app.buttons["save"].tap()
+        XCTAssertEqual(label("remaining"), "94,500원")
+
+        tab("계획")
+        app.buttons["goals"].tap()
+        let daily = app.textFields["하루 예산"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        daily.tap(); daily.typeText("5500")
+        shot("c-goals")
+        app.buttons["저장"].tap()
+        tab("홈")
+        XCTAssertEqual(label("dailyLeft"), "오늘 0원 남음")
+
+        app.terminate()
+        launch([])
+        XCTAssertEqual(label("remaining"), "94,500원")
+        XCTAssertEqual(label("dailyLeft"), "오늘 0원 남음")
+        shot("d-relaunched")
+    }
+}

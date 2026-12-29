@@ -1,0 +1,10 @@
+Generated/
+*.xcodeproj/
+build/
+*.ipa
+private/
+*.json
+*.csv
+*.png
+*.jpg
+*.mp4

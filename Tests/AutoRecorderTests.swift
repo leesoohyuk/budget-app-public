@@ -1,0 +1,363 @@
+import XCTest
+@testable import Budget
+
+/// 알림 문구는 모두 지어낸 예시다.
+final class AutoRecorderTests: XCTestCase {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        return calendar
+    }()
+    private var data = DemoData.named()
+    private var bankA: UUID { data.accounts[0].id }
+    private var bankB: UUID { data.accounts[1].id }
+    private lazy var now = at(10, 12)
+
+    private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    @discardableResult
+    private func receive(_ text: String, _ account: String? = nil, after minutes: Double = 0) -> AutoResult {
+        now += minutes * 60
+        return data.receive(text, account: account, at: now, calendar: calendar)
+    }
+
+    private var summary: BudgetSummary { BudgetEngine(data: data, calendar: calendar).summary(at: now) }
+
+    // MARK: 읽기
+
+    func testReadsNotices() {
+        let cases: [(String, Int?, PaymentKind, String)] = [
+            ("한빛\n스타벅스에서 5,500원 결제했어요", 5_500, .expense, "스타벅스"),
+            ("예시카드(1234) 승인 홍*동 12,000원 일시불 12/29 13:05 동네서점 강남점 누적 350,000원", 12_000, .expense, "동네서점 강남점"),
+            ("[Web발신]\n예시카드 승인\n5,500원 일시불\n동네카페", 5_500, .expense, "동네카페"),
+            ("체크카드 5,500원 결제 | 편의점 | 잔액 90,000원", 5_500, .expense, "편의점"),
+            ("출금 12000원 잔액 88,000원", 12_000, .expense, ""),
+            ("동네카페 5,500원 결제 (500원 적립)", 5_500, .expense, "동네카페"),
+            ("예시카드 5,500원 승인취소 동네카페", 5_500, .cancel, "동네카페"),
+            ("홍길동님이 30,000원을 보냈어요. 입금 완료", 30_000, .income, "홍길동"),
+            ("5,500원 결제 완료 동네카페 포인트 적립 예정", 5_500, .unknown, "동네카페"),
+            ("5,000원 할인받고 45,000원 결제", 45_000, .expense, ""),
+            ("동네카페 1만 5000원 결제", nil, .unknown, "동네카페 1만"),
+            ("해외결제 USD 12.00 승인", nil, .unknown, "해외결제 USD"),
+        ]
+        for (text, amount, kind, merchant) in cases {
+            let parsed = PaymentParser.parse(text, accountNames: ["한빛", "다라뱅크"])
+            XCTAssertEqual(parsed.amount, amount, text)
+            XCTAssertEqual(parsed.kind, kind, text)
+            if amount != nil { XCTAssertEqual(parsed.merchant, merchant, text) }
+        }
+    }
+
+    func testIgnoresNoticesWithoutMoneyMoving() {
+        for text in ["30,000원 송금 요청이 왔어요", "(광고) 10,000원 받았어요", "새 기기에서 로그인했습니다",
+                     "내일 카드대금 300,000원 출금 예정", "잔액 부족으로 5,500원 결제 실패", "이번 달 청구 금액 300,000원"] {
+            XCTAssertEqual(receive(text).status, .ignored, text)
+        }
+        XCTAssertTrue(data.entries.isEmpty)
+        XCTAssertTrue(data.inbox.isEmpty)
+    }
+
+    // MARK: 기록
+
+    func testRecordsPaymentWithAccountAndRememberedCategory() {
+        data.entries = [LedgerEntry(date: at(1, 9), kind: .expense, amount: 1, merchant: "스타벅스",
+                                    categoryID: data.categories[0].id)]
+        let result = receive("한빛\n스타벅스에서 5,500원 결제했어요")
+        XCTAssertEqual(result.status, .recorded)
+        XCTAssertEqual(result.flow, .out)
+        let entry = data.entries[1]
+        XCTAssertEqual(entry.accountID, bankA)
+        XCTAssertEqual(entry.categoryID, data.categories[0].id)
+        XCTAssertEqual(entry.isAuto, true)
+        receive("한빛트가게 4,000원 결제", after: 30)
+        XCTAssertNil(data.entries[2].accountID, "‘한빛트’를 한빛로 읽지 않는다")
+        receive("한빛트가게 4,100원 결제", "다라뱅크", after: 30)
+        XCTAssertEqual(data.entries[3].accountID, bankB, "자동화에서 고른 통장이 먼저")
+    }
+
+    func testDuplicateWaitsForAnswer() {
+        receive("한빛\n동네카페에서 5,500원 결제했어요")
+        XCTAssertEqual(receive("예시카드 동네카페 5,500원 승인", after: 1).status, .needsCheck)
+        XCTAssertEqual(data.inbox.map(\.reason), [.duplicate])
+        XCTAssertEqual(summary.spent, 5_500)
+        var same = data
+        same.resolve(data.inbox[0].id, as: .same)
+        XCTAssertEqual(same.entries.count, 1)
+        XCTAssertTrue(same.inbox.isEmpty)
+        data.resolve(data.inbox[0].id, as: .record)
+        XCTAssertEqual(summary.spent, 11_000)
+        // 같은 통장의 다른 가게, 또는 시간이 지난 결제는 중복이 아니다.
+        XCTAssertEqual(receive("한빛\n편의점에서 5,500원 결제했어요", after: 30).status, .recorded)
+        XCTAssertEqual(receive("한빛\n서점에서 5,500원 결제했어요", after: 1).status, .recorded)
+    }
+
+    func testRefundUndoesOriginalOnce() {
+        receive("한빛\n동네카페에서 5,500원 결제했어요")
+        let result = receive("한빛\n동네카페 5,500원 결제취소", after: 60)
+        XCTAssertEqual(result.flow, .into)
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(data.entries[1].refundOf, data.entries[0].id)
+        receive("한빛\n동네카페 5,500원 결제취소", after: 60)
+        XCTAssertEqual(data.inbox.map(\.reason), [.refund], "이미 되돌린 결제를 또 되돌리지 않는다")
+        receive("한빛\n동네카페 2,000원 부분취소", after: 1)
+        XCTAssertEqual(data.inbox.count, 2, "일부만 취소되면 확인함으로")
+        XCTAssertEqual(summary.spent, 0)
+    }
+
+    func testRefundOfExcludedPaymentStaysExcluded() {
+        data.rules = [ExclusionRule(direction: .outgoing, keyword: "회식")]
+        receive("한빛\n회식집에서 50,000원 결제했어요")
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(receive("한빛\n회식집 50,000원 결제취소", after: 60).flow, .none)
+        XCTAssertEqual(summary.spent, 0, "세지 않은 결제의 취소가 쓴 돈을 줄이면 안 된다")
+    }
+
+    func testTransferPairing() {
+        receive("다라뱅크\n30,000원 출금")
+        XCTAssertEqual(receive("한빛\n30,000원 입금", after: 1).title, "내 통장 이동")
+        XCTAssertEqual(data.entries.map(\.kind), [.transfer])
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(summary.income, 0)
+        // 통장을 모르면 묻는다. 고르면 먼저 기록한 쪽이 이동으로 바뀐다.
+        receive("70,000원 출금", after: 30)
+        XCTAssertEqual(receive("한빛\n70,000원 입금", after: 1).status, .needsCheck)
+        data.resolve(data.inbox[0].id, as: .transfer)
+        XCTAssertEqual(data.entries.map(\.kind), [.transfer, .transfer])
+        XCTAssertEqual(summary.spent, 0)
+        // 가게 결제와 우연히 같은 금액의 입금은 짝짓지 않는다.
+        receive("한빛\n동네카페에서 9,000원 결제했어요", after: 30)
+        XCTAssertEqual(receive("다라뱅크\n홍길동 9,000원 입금", after: 1).status, .recorded)
+        XCTAssertEqual(data.entries.suffix(2).map(\.kind), [.expense, .income])
+    }
+
+    func testCardBillIsNotCountedAndCanBeRemembered() {
+        receive("다라뱅크\n예시카드 출금 320,000원")
+        XCTAssertEqual(data.inbox.map(\.reason), [.cardBill])
+        XCTAssertTrue(data.canRemember(data.inbox[0]))
+        data.resolve(data.inbox[0].id, as: .cardBill, remember: true)
+        XCTAssertEqual(summary.spent, 0)
+        now = at(20, 12)
+        XCTAssertEqual(receive("다라뱅크\n예시카드 출금 210,000원").note, "예외 규칙: 합계에서 제외")
+        XCTAssertEqual(summary.spent, 0)
+        receive("예시카드 동네카페 5,500원 승인", after: 1)
+        XCTAssertEqual(summary.spent, 5_500, "카드값 규칙이 그 카드의 결제까지 빼면 안 된다")
+    }
+
+    func testRules() {
+        data.rules = [ExclusionRule(accountID: bankA, direction: .incoming, action: .ignore),
+                      ExclusionRule(keyword: "모임통장", action: .transfer)]
+        XCTAssertEqual(receive("한빛\n홍길동 9,000원 입금").status, .ignored)
+        receive("다라뱅크\n모임통장 50,000원 이체")
+        XCTAssertEqual(data.entries.map(\.kind), [.transfer])
+    }
+
+    func testMatchesPlans() {
+        data.incomes = [PlanItem(name: "월급", amount: 1_500_000, day: 10, start: at(1, 0))]
+        data.fixed = [PlanItem(name: "통신비", amount: 50_000, day: 10, start: at(1, 0)),
+                      PlanItem(name: "월세", amount: 400_000, day: 11, start: at(1, 0))]
+        XCTAssertEqual(receive("한빛\n통신비 52,000원 자동이체 출금").status, .recorded)
+        XCTAssertEqual(summary.fixedTotal, 452_000)
+        XCTAssertEqual(summary.spent, 0)
+        // 이름은 없고 금액과 날짜만 맞으면 묻는다.
+        receive("다라뱅크\n집주인 400,000원 이체", after: 20)
+        receive("다라뱅크\n회사 1,480,000원 입금", after: 20)
+        XCTAssertEqual(data.inbox.map(\.reason), [.plan, .plan])
+        XCTAssertEqual(summary.income, 1_500_000, "확인 전에는 월급을 두 번 세지 않는다")
+        for item in data.inbox { data.resolve(item.id, as: .plan) }
+        XCTAssertEqual(summary.income, 1_480_000)
+        XCTAssertEqual(summary.spent, 0)
+    }
+
+    func testUnreadableNoticeIsKept() {
+        XCTAssertEqual(receive("해외결제 USD 12.00 승인").status, .needsCheck)
+        XCTAssertEqual(data.inbox[0].raw, "해외결제 USD 12.00 승인")
+        XCTAssertEqual(data.choices(for: data.inbox[0]), [.drop])
+        receive("한빛\n30,000원 충전 완료")
+        XCTAssertEqual(data.inbox[1].reason, .transfer)
+        XCTAssertTrue(data.entries.isEmpty)
+    }
+
+    func testDemoNotices() {
+        var demo = DemoData.make(now: now)
+        for text in DemoData.notices { _ = demo.receive(text, at: now) }
+        XCTAssertEqual(Set(demo.inbox.map(\.reason)), [.duplicate, .cardBill, .refund, .transfer, .unreadable])
+        XCTAssertEqual(demo.inbox.count, 5)
+    }
+
+    // MARK: 충전식 상품권
+
+    private var voucherA: UUID { data.accounts[3].id }
+    private var voucherB: UUID { data.accounts[4].id }
+
+    func testChargeIsNotSpendingAndPaymentCountsRealCost() {
+        // 상품권 앱 알림이 먼저, 통장 출금이 나중.
+        receive("100,000원 충전 완료", "푸른장터")
+        receive("다라뱅크\n출금 90,000원 예시공사 잔액 10,000원", after: 1)
+        XCTAssertEqual(data.entries.count, 1)
+        XCTAssertEqual(data.entries[0].accountID, bankB)
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 100_000, paid: 90_000))
+
+        let result = receive("시장반찬 10,000원 결제 완료", "푸른장터", after: 30)
+        XCTAssertEqual(result.amount, 9_000)
+        XCTAssertEqual(summary.spent, 9_000)
+        XCTAssertEqual(data.voucherBalance(voucherA).face, 90_000)
+        receive("시장반찬 10,000원 결제 취소", "푸른장터", after: 30)
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 100_000, paid: 90_000))
+        // 다 쓰면 실제로 낸 돈과 정확히 같다.
+        for (index, amount) in [33_333, 33_333, 33_334].enumerated() {
+            receive("가게\(index)번 \(amount)원 결제", "푸른장터", after: 30)
+        }
+        XCTAssertEqual(summary.spent, 90_000)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance())
+        XCTAssertTrue(data.inbox.isEmpty)
+    }
+
+    func testBankNoticeFirstThenVoucherNotice() {
+        // 통장 이름만으로 충전을 알면 할인율로 계산하고, 뒤에 온 알림으로 맞춘다.
+        receive("다라뱅크\n푸른장터상품권 85,000원 출금")
+        XCTAssertEqual(data.voucherBalance(voucherA).face, 94_444)
+        receive("100,000원 충전 완료", "푸른장터", after: 1)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 100_000, paid: 85_000))
+        // 이름 없는 출금도 뒤에 충전 알림이 오면 지출에서 빠진다.
+        receive("다라뱅크\n45,000원 출금", after: 30)
+        XCTAssertEqual(summary.spent, 45_000)
+        receive("50,000원 충전", "고을장터", after: 1)
+        XCTAssertEqual(summary.spent, 0)
+        XCTAssertEqual(data.voucherBalance(voucherB), VoucherBalance(face: 50_000, paid: 45_000))
+        XCTAssertEqual(data.entries.count, 2)
+    }
+
+    func testAsksWhichVoucher() {
+        receive("다라뱅크\n출금 90,000원 예시공사")
+        XCTAssertEqual(data.inbox.map(\.reason), [.charge])
+        XCTAssertEqual(data.choices(for: data.inbox[0]), [.charge(voucherA), .charge(voucherB), .record, .drop])
+        data.resolve(data.inbox[0].id, as: .charge(voucherB))
+        XCTAssertEqual(data.voucherBalance(voucherB), VoucherBalance(face: 100_000, paid: 90_000))
+        XCTAssertEqual(summary.spent, 0)
+    }
+
+    func testPendingPaymentIsNotReportedAsMissingBalance() {
+        data.fixVoucher(voucherB, to: 50_000, as: .charged, at: now)
+        receive("떡집 5,000원 결제 잔액 45,000원", "고을장터")
+        receive("떡집 5,000원 결제 잔액 40,000원", "고을장터", after: 1)
+        XCTAssertEqual(data.inbox.map(\.reason), [.duplicate])
+        data.resolve(data.inbox[0].id, as: .record)
+        XCTAssertEqual(data.voucherBalance(voucherB).face, 40_000)
+        XCTAssertEqual(summary.spent, 9_000)
+    }
+
+    func testWithdrawalWithoutBankNameIsCharge() {
+        receive("푸른장터상품권 90,000원 출금")
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 100_000, paid: 90_000))
+        XCTAssertNil(data.entries[0].accountID)
+    }
+
+    func testChargeNoticeWithBothAmounts() {
+        receive("100,000원 충전 완료 결제금액 93,000원", "고을장터")
+        XCTAssertEqual(data.voucherBalance(voucherB), VoucherBalance(face: 100_000, paid: 93_000))
+    }
+
+    func testBalanceInNoticeFindsMissedPayments() {
+        receive("시장반찬 10,000원 결제 잔액 40,000원", "고을장터")
+        XCTAssertEqual(data.voucherBalance(voucherB).face, 40_000, "처음이면 원래 있던 잔액으로 본다")
+        XCTAssertEqual(summary.spent, 9_000)
+        receive("떡집 5,000원 결제 잔액 32,000원", "고을장터", after: 30)
+        XCTAssertEqual(data.inbox.map(\.reason), [.balance])
+        XCTAssertEqual(data.inbox[0].amount, 3_000)
+        data.resolve(data.inbox[0].id, as: .record)
+        XCTAssertEqual(data.voucherBalance(voucherB).face, 32_000)
+        XCTAssertEqual(summary.spent, 9_000 + 4_500 + 2_700)
+    }
+
+    func testFixBalanceByHand() {
+        data.fixVoucher(voucherA, to: 50_000, as: .charged, at: now)
+        XCTAssertEqual(summary.spent, 0)
+        data.fixVoucher(voucherA, to: 30_000, as: .spent, at: now)
+        XCTAssertEqual(summary.spent, 18_000)
+        data.fixVoucher(voucherA, to: 33_000, as: .bonus, at: now)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 33_000, paid: 27_000))
+        data.removeAccount(voucherA)
+        XCTAssertTrue(data.entries.allSatisfy { $0.face == nil })
+    }
+
+    func testVoucherAndRegisteredCardAreOnePayment() {
+        receive("한빛\n시장반찬 10,000원 결제")
+        receive("시장반찬 10,000원 결제", "푸른장터", after: 1)
+        XCTAssertEqual(data.entries.count, 1)
+        XCTAssertEqual(data.entries[0].accountID, voucherA)
+        XCTAssertEqual(summary.spent, 9_000)
+        receive("한빛\n시장반찬 10,000원 결제", after: 1)
+        XCTAssertEqual(data.entries.count, 1)
+        XCTAssertEqual(summary.spent, 9_000)
+        XCTAssertTrue(data.inbox.isEmpty)
+    }
+
+    func testWalletAndCardAreOnePayment() {
+        XCTAssertEqual(receive("스타벅스\n₩5,500", "지갑").status, .recorded)
+        XCTAssertEqual(data.entries[0].merchant, "스타벅스")
+        XCTAssertEqual(PaymentParser.parse("예시카드 M\nGS25 역삼점\n₩5,500", fromWallet: true).merchant, "GS25 역삼점")
+        receive("한빛\n스타벅스 강남점에서 5,500원 결제했어요", after: 1)
+        XCTAssertEqual(data.entries.map(\.accountID), [bankA])
+        XCTAssertEqual(summary.spent, 5_500)
+        // 다른 가게면 합치지 않고 묻는다.
+        receive("편의점\n₩5,500", "지갑", after: 1)
+        XCTAssertEqual(data.inbox.map(\.reason), [.duplicate])
+    }
+
+    func testKeywordsFindVoucher() {
+        receive("다라뱅크\n고을상품권 45,000원 출금")
+        XCTAssertEqual(data.voucherBalance(voucherB), VoucherBalance(face: 50_000, paid: 45_000))
+    }
+
+    // MARK: 보안
+
+    func testVerificationCodesAreNeverStored() {
+        for text in ["이체 인증번호 123456", "[한빛] 결제 승인 본인확인 482910", "출금 OTP 998877 입력", "5,500원 결제 인증번호는 123456"] {
+            XCTAssertEqual(receive(text).status, .ignored, text)
+        }
+        XCTAssertTrue(data.inbox.isEmpty)
+        // 다른 말로 온 번호도 확인함에는 가려서 남긴다.
+        receive("이체 확인용 번호 123456")
+        XCTAssertEqual(data.inbox.map(\.raw), ["이체 확인용 번호 ••••"])
+        XCTAssertEqual(PaymentParser.maskedCodes("해외결제 USD 12.00 / 1만 5000원"), "해외결제 USD 12.00 / 1만 5000원")
+    }
+
+    func testHugeBalanceDoesNotBreakLedger() throws {
+        for balance in ["9223372036854775807", "99999999999999", "999999999999"] {
+            receive("떡집 5,000원 결제 잔액 \(balance)원", "고을장터", after: 30)
+            XCTAssertNoThrow(try LedgerFile.decode(LedgerFile.encode(data)), balance)
+        }
+    }
+
+    // MARK: 파일
+
+    func testReadsOldFileWithoutInbox() throws {
+        receive("해외결제 USD 12.00 승인")
+        XCTAssertEqual(try LedgerFile.decode(LedgerFile.encode(data)).inbox.count, 1)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: LedgerFile.encode(data)) as? [String: Any])
+        json["inbox"] = nil
+        json["version"] = 1
+        let old = try LedgerFile.decode(JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(old.inbox.isEmpty)
+        XCTAssertEqual(old.version, LedgerData.currentVersion)
+    }
+
+    /// 단축어가 부르는 길을 그대로 지나가도 가계부에 한 번만 남는지 본다.
+    @MainActor
+    func testRecorderWritesSharedLedger() async throws {
+        let store = LedgerStore.shared, saved = store.data
+        defer { store.update { $0 = saved } }
+        store.update { $0 = .starter() }
+        try await NoticeRecorder.run("한빛\n동네카페에서 5,500원 결제했어요", pretend: true)
+        XCTAssertTrue(store.data.entries.isEmpty)
+        let message = try await NoticeRecorder.run("한빛\n동네카페에서 5,500원 결제했어요")
+        XCTAssertEqual(message, "기록함", "단축어에 남은 돈을 돌려주지 않는다")
+        XCTAssertEqual(LedgerStore().data.entries.map(\.amount), [5_500], "파일에도 저장됨")
+        XCTAssertEqual(ProbeStore.load().first?.note, "기록함")
+        await PaymentDisplay.endAll()
+    }
+}

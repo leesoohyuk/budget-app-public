@@ -1,0 +1,182 @@
+import SwiftUI
+
+/// 쉼표를 넣어 보여주는 금액 입력칸. 글자를 칠 때마다 값이 바로 반영된다.
+struct AmountField: View {
+    @Binding var value: Int
+    /// 화면 테스트에서 찾는 이름.
+    var id = ""
+    /// 화면 읽기 기능이 읽어 주는 이름.
+    var label = "금액"
+    var unit = "원"
+    var limit = LedgerData.maxAmount
+    /// 화면이 열리면 바로 입력할 수 있게 한다.
+    var autofocus = false
+
+    var body: some View {
+        HStack {
+            NumberField(value: $value, id: id, label: label, limit: limit, autofocus: autofocus)
+            Text(unit).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// SwiftUI 입력칸은 글자를 받은 뒤에 쉼표를 넣어서, 빨리 치면 그 사이의 숫자가 사라진다.
+/// UIKit 입력칸은 글자가 들어오기 직전에 고칠 수 있어 숫자를 잃지 않는다.
+private struct NumberField: UIViewRepresentable {
+    @Binding var value: Int
+    var id: String
+    var label: String
+    var limit: Int
+    var autofocus: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.placeholder = "0"
+        field.keyboardType = .numberPad
+        field.textAlignment = .right
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.delegate = context.coordinator
+        field.accessibilityIdentifier = id
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        if autofocus { Task { @MainActor in field.becomeFirstResponder() } }
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        field.accessibilityLabel = label
+        if AmountText.parse(field.text ?? "", limit: limit) != value { field.text = AmountText.format(value) }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: NumberField
+        init(_ parent: NumberField) { self.parent = parent }
+
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange,
+                       replacementString string: String) -> Bool {
+            let (text, cursor) = AmountText.edit(field.text ?? "", range, string, limit: parent.limit)
+            field.text = text
+            if let place = field.position(from: field.beginningOfDocument, offset: cursor) {
+                field.selectedTextRange = field.textRange(from: place, to: place)
+            }
+            parent.value = AmountText.parse(text, limit: parent.limit)
+            return false
+        }
+    }
+}
+
+enum AmountText {
+    static func parse(_ text: String, limit: Int) -> Int {
+        min(Int(text.filter { "0123456789".contains($0) }.prefix(12)) ?? 0, limit)
+    }
+
+    static func format(_ value: Int) -> String {
+        value == 0 ? "" : value.formatted(.number.locale(Locale(identifier: "ko_KR")))
+    }
+
+    /// 글자를 바꾼 뒤 쉼표를 다시 넣고, 커서는 뒤에 남은 숫자 개수를 기준으로 맞춘다.
+    static func edit(_ old: String, _ range: NSRange, _ typed: String, limit: Int) -> (text: String, cursor: Int) {
+        let text = old as NSString
+        var range = range
+        // 쉼표만 지우면 아무 일도 없는 것처럼 보이므로 앞 숫자를 지운다.
+        if typed.isEmpty, range.location > 0, text.substring(with: range) == "," {
+            range = NSRange(location: range.location - 1, length: 2)
+        }
+        let after = text.substring(from: range.location + range.length).filter(\.isNumber).count
+        let result = format(parse(text.replacingCharacters(in: range, with: typed), limit: limit))
+        var cursor = result.count, passed = 0
+        for character in result.reversed() where passed < after {
+            cursor -= 1
+            if character.isNumber { passed += 1 }
+        }
+        return (result, cursor)
+    }
+}
+
+struct LabeledAmount: View {
+    var title: String
+    @Binding var value: Int
+    var body: some View {
+        HStack {
+            Text(title)
+            AmountField(value: $value, label: title)
+        }
+    }
+}
+
+struct MoneyRow: View {
+    var title: String
+    var amount: Int
+    var strong = false
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(won(amount)).monospacedDigit()
+        }
+        .fontWeight(strong ? .semibold : .regular)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct EntryRow: View {
+    @Environment(LedgerStore.self) private var store
+    var entry: LedgerEntry
+
+    var body: some View {
+        let category = store.data.categories.first { $0.id == entry.categoryID }
+        let counted = store.engine.isCounted(entry)
+        HStack(spacing: 12) {
+            Image(systemName: symbol(category)).frame(width: 28).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.merchant.isEmpty ? entry.kind.title : entry.merchant).lineLimit(1)
+                Text(detail(category)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(signed).monospacedDigit()
+                    .foregroundStyle(entry.kind.isIncoming && counted ? Color.green : .primary)
+                if !counted && entry.kind != .transfer {
+                    Text("합계 제외").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .opacity(counted ? 1 : 0.55)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var signed: String {
+        switch entry.kind {
+        case .expense: "-" + won(entry.amount)
+        case .income, .refund: "+" + won(entry.amount)
+        case .transfer: won(entry.amount)
+        }
+    }
+
+    private func symbol(_ category: SpendCategory?) -> String {
+        switch entry.kind {
+        case .income: "arrow.down.circle"
+        case .transfer: "arrow.left.arrow.right"
+        case .expense, .refund: entry.planID != nil ? "calendar" : category?.symbol ?? "questionmark.circle"
+        }
+    }
+
+    private func detail(_ category: SpendCategory?) -> String {
+        let account = store.data.accounts.first { $0.id == entry.accountID }?.name
+        let plan = (store.data.fixed + store.data.incomes).first { $0.id == entry.planID }?.name
+        let kind = entry.kind == .expense ? (plan ?? category?.name ?? "미분류") : (plan ?? entry.kind.title)
+        return [kind, account, entry.face.map { "상품권 " + won($0) },
+                entry.isAuto == true ? "자동" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension Date {
+    var shortDay: String {
+        formatted(.dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "ko_KR")))
+    }
+}

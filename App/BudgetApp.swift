@@ -1,0 +1,128 @@
+import LocalAuthentication
+import SwiftUI
+
+@main
+struct BudgetApp: App {
+    private let store = LedgerStore.shared
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(store)
+                .environment(\.locale, Locale(identifier: "ko_KR"))
+        }
+    }
+}
+
+extension LedgerStore {
+    static func make() -> LedgerStore {
+        #if DEBUG
+        // 화면 테스트는 실제 기록과 다른 파일을 쓴다.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-uitest") {
+            let url = URL.temporaryDirectory.appendingPathComponent("uitest-ledger.json")
+            if arguments.contains("-reset") { try? FileManager.default.removeItem(at: url) }
+            let store = LedgerStore(url: url)
+            if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
+            if arguments.contains("-notices") { store.update { data in DemoData.notices.forEach { _ = data.receive($0) } } }
+            return store
+        }
+        #endif
+        return LedgerStore()
+    }
+}
+
+enum AppTab: Hashable { case home, entries, plan, inbox, settings }
+
+struct RootView: View {
+    @Environment(LedgerStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var unlocked = false
+    @State private var authenticating = false
+    @State private var tab = AppTab.home
+
+    private var cover: LockCover {
+        guard store.data.settings.lockEnabled else { return .none }
+        if !unlocked { return .locked }
+        return scenePhase == .active ? .none : .hidden
+    }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("홈", systemImage: "house", value: .home) { HomeView { tab = .inbox } }
+            Tab("내역", systemImage: "list.bullet", value: .entries) { EntriesView() }
+            Tab("계획", systemImage: "calendar", value: .plan) { PlanView() }
+            Tab("확인함", systemImage: "tray", value: .inbox) { InboxView() }
+                .badge(store.data.inbox.count)
+            Tab("설정", systemImage: "gearshape", value: .settings) { SettingsView() }
+        }
+        .opacity(cover == .none ? 1 : 0)
+        .accessibilityHidden(cover != .none)
+        .onChange(of: cover, initial: true) { _, cover in LockWindow.shared.show(cover) { unlock() } }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active:
+                store.reloadIfNeeded()
+                Task { await ExpiryReminder.schedule() }
+                if store.data.settings.lockEnabled && !unlocked { unlock() }
+            case .background: unlocked = false
+            default: break
+            }
+        }
+        .onChange(of: store.data.settings.lockEnabled) { _, on in
+            // 방금 확인하고 켠 직후에는 다시 묻지 않는다.
+            if on { unlocked = true }
+        }
+        .alert("확인해 주세요", isPresented: Binding(
+            get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(store.problem ?? "") }
+    }
+
+    private func unlock() {
+        guard !authenticating else { return }
+        authenticating = true
+        Task {
+            if await AppLock.authenticate() { unlocked = true }
+            authenticating = false
+        }
+    }
+}
+
+enum LockCover { case none, hidden, locked }
+
+/// 열려 있는 입력창 위까지 덮도록 별도의 창에 잠금 화면을 띄운다.
+@MainActor
+final class LockWindow {
+    static let shared = LockWindow()
+    private var window: UIWindow?
+
+    func show(_ cover: LockCover, unlock: @escaping () -> Void) {
+        guard cover != .none else {
+            window?.isHidden = true
+            window = nil
+            return
+        }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        let window = window ?? UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.rootViewController = UIHostingController(rootView: VStack(spacing: 16) {
+            Image(systemName: "lock.fill").font(.largeTitle)
+            Text("가계부가 잠겨 있습니다")
+            if cover == .locked { Button("잠금 풀기", action: unlock).buttonStyle(.borderedProminent) }
+        })
+        window.isHidden = false
+        self.window = window
+    }
+}
+
+enum AppLock {
+    /// Face ID 가 안 되면 아이폰 암호로 풀 수 있다.
+    static func authenticate() async -> Bool {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
+        return (try? await context.evaluatePolicy(
+            .deviceOwnerAuthentication, localizedReason: "가계부를 열려면 확인이 필요합니다.")) ?? false
+    }
+}
