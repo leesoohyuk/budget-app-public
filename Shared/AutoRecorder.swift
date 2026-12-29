@@ -60,7 +60,7 @@ extension LedgerData {
         var engine = BudgetEngine(data: self)
         if let calendar { engine.calendar = calendar }
         var source = findAccount(named: name, in: raw)
-        let parsed = PaymentParser.parse(
+        var parsed = PaymentParser.parse(
             raw, accountNames: accounts.flatMap(\.aliases), fromWallet: account(source)?.role == .wallet)
         guard parsed.kind != .ignored else {
             return AutoResult(status: .ignored, title: parsed.kind.rawValue, amount: parsed.amount, note: "결제가 아닌 알림이라 기록 안 함")
@@ -69,6 +69,11 @@ extension LedgerData {
         // 통장 이름 없이 "상품권 90,000원 출금"만 있으면 상품권을 쓴 것이 아니라 충전한 것이다.
         if parsed.isBankMove, prepaid(source) != nil, findAccount(named: name, in: "") == nil { source = nil }
         let voucher = prepaid(source)
+        // 돌려받은 돈이 함께 적혀 있으면 큰 쪽이 취소한 충전 금액이다.
+        if voucher != nil, parsed.isChargeCancel, let face = parsed.amounts.max() {
+            parsed.amount = face
+            parsed.kind = .cancel
+        }
         let kind: EntryKind = switch parsed.kind {
         case .income: .income
         case .cancel: .refund
@@ -99,6 +104,25 @@ extension LedgerData {
         // 상품권 앱의 충전 알림. 실제로 낸 돈은 통장 출금 알림과 짝지어 맞춘다.
         if let voucher, parsed.isCharge, !raw.contains("취소"), !raw.contains("환불"), let face = parsed.amounts.max() {
             return charge(voucher, face: face, amounts: parsed.amounts, at: now)
+        }
+
+        // 충전 취소는 원래 충전을 찾아 그만큼 상품권 잔액에서 뺀다.
+        if let voucher, parsed.isChargeCancel, let face = parsed.amount {
+            guard let original = originalCharge(of: voucher, face: face, at: now) else {
+                return ask(.refund, nil, "취소한 충전을 찾지 못함")
+            }
+            entry = chargeCancelEntry(voucher, paid: original.amount, face: face, at: now)
+            entry.refundOf = original.id
+            // 통장 입금 알림이 먼저 와서 수입으로 기록했으면 바로잡는다.
+            if let index = entries.lastIndex(where: {
+                $0.kind == .income && $0.isAuto == true && $0.planID == nil && $0.amount == original.amount
+                    && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+            }) {
+                entries[index].kind = .transfer
+                entries[index].categoryID = nil
+                entry.bankMove = true
+            }
+            return keep(entry.merchant, .none, "충전 취소로 상품권 잔액에서 \(won(face)) 뺌")
         }
 
         // 통장에서 충전한 돈이 나갔다는 알림.
@@ -163,6 +187,16 @@ extension LedgerData {
         }
 
         if kind == .refund { return ask(.refund, nil, "원래 결제를 찾지 못함") }
+
+        // 충전을 취소하고 돌려받은 돈은 수입이 아니다. 한 번 짝지은 취소는 bankMove 로 표시한다.
+        if kind == .income, let index = entries.lastIndex(where: {
+            $0.isChargeCancel && $0.isAuto == true && $0.bankMove == nil && $0.amount == entry.amount
+                && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+        }) {
+            entries[index].bankMove = true
+            entry.kind = .transfer
+            return keep("충전 취소 입금", .none, "상품권 충전 취소와 짝지음")
+        }
 
         let close = entries.indices.filter {
             entries[$0].faceValue == entry.faceValue && abs(entries[$0].date.timeIntervalSince(now)) <= Self.nearby
@@ -339,6 +373,20 @@ extension LedgerData {
                     accountID: source, isAuto: true, face: face, chargeTo: account.id)
     }
 
+    private func chargeCancelEntry(_ account: Account, paid: Int, face: Int, at date: Date) -> LedgerEntry {
+        LedgerEntry(date: date, kind: .transfer, amount: paid, merchant: account.name + " 충전 취소",
+                    accountID: account.id, isAuto: true, face: face)
+    }
+
+    /// 90일 안에 같은 금액을 충전했고 아직 취소되지 않은 기록.
+    private func originalCharge(of account: Account, face: Int, at now: Date) -> LedgerEntry? {
+        let used = Set(entries.compactMap(\.refundOf))
+        return entries.filter {
+            $0.isCharge && $0.chargeTo == account.id && $0.face == face && !used.contains($0.id)
+                && $0.date <= now && now.timeIntervalSince($0.date) <= 90 * 86_400
+        }.max { $0.date < $1.date }
+    }
+
     private mutating func charge(_ account: Account, face: Int, amounts: [Int], at now: Date) -> AutoResult {
         let title = account.name + " 충전"
         let listed = amounts.filter { $0 != face && Self.plausible($0, for: face) }
@@ -389,9 +437,17 @@ extension LedgerData {
         item.reason == .cardBill && item.accountID != nil && !item.merchant.isEmpty
     }
 
+    /// 원래 충전을 찾지 못한 상품권 충전 취소.
+    func isChargeCancel(_ item: InboxItem) -> Bool {
+        item.reason == .refund && prepaid(item.accountID) != nil && PaymentParser.parse(item.raw).isChargeCancel
+    }
+
     /// 확인함 항목으로 만든 거래. 금액을 모르면 직접 채울 수 있게 0으로 둔다.
     func draft(for item: InboxItem) -> LedgerEntry {
-        LedgerEntry(date: item.date, kind: item.kind, amount: item.amount ?? 0, merchant: item.merchant,
+        if isChargeCancel(item), let account = prepaid(item.accountID), let face = item.amount {
+            return chargeCancelEntry(account, paid: account.price(of: face), face: face, at: item.date)
+        }
+        return LedgerEntry(date: item.date, kind: item.kind, amount: item.amount ?? 0, merchant: item.merchant,
                     categoryID: rememberedCategory(for: item.merchant), accountID: item.accountID, isAuto: true)
     }
 

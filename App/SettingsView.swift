@@ -68,6 +68,8 @@ struct SettingsView: View {
                 get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { raw in
                 Button("바꾸기", role: .destructive) {
                     do {
+                        // 이미 앱을 열어 쓰는 중이므로, 백업에 잠금이 켜져 있어도 다시 묻지 않는다.
+                        LockSession.shared.open(LockSession.shared.visit)
                         try store.restore(from: raw)
                         message = "복원했습니다. 거래 \(store.data.entries.count)개가 있습니다."
                     } catch { message = "복원하지 못했습니다. 지금 기록은 그대로입니다. (\(error.localizedDescription))" }
@@ -92,8 +94,11 @@ struct SettingsView: View {
 
     /// 켤 때도 끌 때도 본인인지 확인한다. 확인할 수 없으면 켜지지 않아 갇히지 않는다.
     private func setLock(_ on: Bool) {
+        let lock = LockSession.shared, visit = lock.visit
         Task {
             if await AppLock.authenticate() {
+                // 방금 확인했으므로 켠 직후에는 다시 묻지 않는다.
+                lock.open(visit)
                 store.update { $0.settings.lockEnabled = on }
             } else {
                 message = "본인 확인을 하지 못해 바꾸지 않았습니다. 아이폰에 암호가 설정돼 있는지 확인해 주세요."

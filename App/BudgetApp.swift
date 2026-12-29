@@ -25,6 +25,13 @@ extension LedgerStore {
             let store = LedgerStore(url: url)
             if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
             if arguments.contains("-notices") { store.update { data in DemoData.notices.forEach { _ = data.receive($0) } } }
+            // 재부팅 직후처럼 잠금 설정을 앱이 켜진 뒤에야 읽은 경우를 흉내 낸다.
+            if arguments.contains("-late-lock") {
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    store.update { $0.settings.lockEnabled = true }
+                }
+            }
             return store
         }
         #endif
@@ -37,13 +44,13 @@ enum AppTab: Hashable { case home, entries, plan, inbox, settings }
 struct RootView: View {
     @Environment(LedgerStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    @State private var unlocked = false
+    private let lock = LockSession.shared
     @State private var authenticating = false
     @State private var tab = AppTab.home
 
     private var cover: LockCover {
         guard store.data.settings.lockEnabled else { return .none }
-        if !unlocked { return .locked }
+        if !lock.unlocked { return .locked }
         return scenePhase == .active ? .none : .hidden
     }
 
@@ -64,14 +71,10 @@ struct RootView: View {
             case .active:
                 store.reloadIfNeeded()
                 Task { await ExpiryReminder.schedule() }
-                if store.data.settings.lockEnabled && !unlocked { unlock() }
-            case .background: unlocked = false
+                if store.data.settings.lockEnabled && !lock.unlocked { unlock() }
+            case .background: lock.close()
             default: break
             }
-        }
-        .onChange(of: store.data.settings.lockEnabled) { _, on in
-            // 방금 확인하고 켠 직후에는 다시 묻지 않는다.
-            if on { unlocked = true }
         }
         .alert("확인해 주세요", isPresented: Binding(
             get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) {
@@ -82,10 +85,31 @@ struct RootView: View {
     private func unlock() {
         guard !authenticating else { return }
         authenticating = true
+        let visit = lock.visit
         Task {
-            if await AppLock.authenticate() { unlocked = true }
+            if await AppLock.authenticate() { lock.open(visit) }
             authenticating = false
         }
+    }
+}
+
+/// 이번에 앱을 연 동안 본인 확인을 마쳤는지. 확인을 마친 곳에서만 연다.
+/// 설정값이 바뀐 것을 보고 열면, 기록을 늦게 읽었을 때도 열려 버린다.
+@MainActor
+@Observable
+final class LockSession {
+    static let shared = LockSession()
+    private(set) var unlocked = false
+    /// 앱을 나갈 때마다 바뀐다. 나가기 전에 시작한 확인으로 다시 열리지 않게 한다.
+    private(set) var visit = 0
+
+    func open(_ visit: Int) {
+        if visit == self.visit { unlocked = true }
+    }
+
+    func close() {
+        unlocked = false
+        visit += 1
     }
 }
 

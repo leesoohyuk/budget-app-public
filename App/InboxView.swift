@@ -104,7 +104,7 @@ struct InboxDetail: View {
                     } footer: { Text("‘카드값이에요’를 누르면 이 통장에서 나가는 ‘\(item.merchant)’ 출금을 제외하는 규칙이 생깁니다. 설정의 예외 규칙에서 지울 수 있습니다.") }
                 }
             }
-            .navigationTitle(item.title)
+            .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
             .sheet(isPresented: $editing, onDismiss: {
@@ -113,12 +113,14 @@ struct InboxDetail: View {
         }
     }
 
+    private var heading: String { store.data.isChargeCancel(item) ? "원래 충전을 못 찾은 취소" : item.title }
+
     private func title(_ choice: InboxChoice) -> String {
         switch choice {
         case .record:
             switch item.reason {
             case .duplicate: "따로 결제했어요"
-            case .refund: "환불로 기록할게요"
+            case .refund: store.data.isChargeCancel(item) ? "충전 취소로 기록할게요" : "환불로 기록할게요"
             case .balance: "차이를 쓴 돈으로 기록"
             default: item.kind == .income ? "수입이에요" : item.kind == .refund ? "환불이에요" : "지출이에요"
             }
@@ -136,7 +138,8 @@ struct InboxDetail: View {
         switch item.reason {
         case .unreadable: "금액이나 종류를 확실히 읽지 못했습니다."
         case .duplicate: "두 앱이 같은 결제를 알렸으면 ‘같은 결제예요’를 누르세요. 거래는 하나만 남습니다."
-        case .refund: "환불로 기록하면 이번 달 쓴 돈에서 뺍니다."
+        case .refund: store.data.isChargeCancel(item) ? "상품권 잔액에서 이만큼 뺍니다. 쓴 돈은 바뀌지 않습니다."
+            : "환불로 기록하면 이번 달 쓴 돈에서 뺍니다."
         case .cardBill: "카드로 결제할 때 이미 지출로 셌다면, 카드값은 합계에서 빼야 두 번 세지 않습니다."
         case .transfer: "내 통장끼리 옮긴 돈은 지출이나 수입으로 세지 않습니다."
         case .plan: "맞으면 예정된 금액 대신 실제 금액으로 계산합니다."

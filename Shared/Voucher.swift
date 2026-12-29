@@ -32,6 +32,8 @@ extension LedgerEntry {
     /// 가게에서 결제한 금액. 상품권이면 할인 전 금액이다.
     var faceValue: Int { face ?? amount }
     var isCharge: Bool { kind == .transfer && chargeTo != nil }
+    /// 충전을 취소해 상품권에서 빠진 돈.
+    var isChargeCancel: Bool { kind == .transfer && chargeTo == nil && face != nil }
 }
 
 /// 상품권에 남은 금액과, 그만큼을 충전하며 실제로 낸 돈.
@@ -53,7 +55,7 @@ extension LedgerData {
             if entry.isCharge, entry.chargeTo == id {
                 balance.face += face
                 balance.paid += entry.amount
-            } else if entry.accountID == id, entry.kind == .expense {
+            } else if entry.accountID == id, entry.kind == .expense || entry.isChargeCancel {
                 balance.face -= face
                 balance.paid -= entry.amount
             } else if entry.accountID == id, entry.kind == .refund {

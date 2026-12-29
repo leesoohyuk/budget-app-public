@@ -37,7 +37,28 @@ final class AutoRecorderTests: XCTestCase {
             ("동네카페 5,500원 결제 (500원 적립)", 5_500, .expense, "동네카페"),
             ("예시카드 5,500원 승인취소 동네카페", 5_500, .cancel, "동네카페"),
             ("홍길동님이 30,000원을 보냈어요. 입금 완료", 30_000, .income, "홍길동"),
-            ("5,500원 결제 완료 동네카페 포인트 적립 예정", 5_500, .unknown, "동네카페"),
+            ("5,500원 결제 완료 동네카페 포인트 적립 예정", 5_500, .expense, "동네카페"),
+            // 방향과 상관없는 말이 섞인 알림
+            ("입출금통장\n입금 3,000,000원 급여\n잔액 5,200,000원", 3_000_000, .income, "급여"),
+            ("다라뱅크 입출금통장 출금 7,000원", 7_000, .expense, ""),
+            ("50,000원 이체 완료\n입금계좌: 홍길동", 50_000, .expense, "홍길동"),
+            ("50,000원 입금 계좌이체", 50_000, .income, "계좌이체"),
+            ("예시카드 동네카페 5,500원 승인 (500원 할인받았어요)", 5_500, .expense, "동네카페"),
+            ("홍길동님이 5,000원을 보냈어요", 5_000, .income, "홍길동"),
+            ("홍길동님이 회원님께 5,000원을 보냈어요", 5_000, .income, "홍길동"),
+            ("홍길동님에게 5,000원을 보냈어요", 5_000, .expense, "홍길동"),
+            ("회원님이 홍길동님께 5,000원을 보냈어요", 5_000, .expense, "회원"),
+            ("예시카드 20,000원 승인 전기차충전소", 20_000, .expense, "전기차충전소"),
+            // 취소는 끝났고 돈만 나중에 돌아오는 알림
+            ("동네카페 15,000원 결제 취소 (2~3일 후 환불예정)", 15_000, .cancel, "동네카페"),
+            ("동네카페 29,000원 결제 취소 완료 (3일 내 환불 예정)", 29_000, .cancel, "동네카페"),
+            ("예시카드 25,000원 일시불 온라인몰 (청구할인 적용)", 25_000, .unknown, "온라인몰"),
+            ("동네카페 5,500원 결제\n결제일시 12/29 13:05", 5_500, .expense, "동네카페"),
+            ("예시카드 15,000원 승인 동네카페 누적금액 450,000원", 15_000, .expense, "동네카페"),
+            ("이번달 첫 결제! 동네카페 5,500원 승인", 5_500, .expense, "이번달 첫 동네카페"),
+            // 안내 같지만 돈이 움직였다는 말도 있으면 확인함으로
+            ("동네카페 5,500원 결제 완료! 다음에 결제하면 할인 쿠폰", 5_500, .unknown, "동네카페 다음에 쿠폰"),
+            ("5,500원 결제 알려드립니다", 5_500, .expense, "알려드립니다"),
             ("5,000원 할인받고 45,000원 결제", 45_000, .expense, ""),
             ("동네카페 1만 5000원 결제", nil, .unknown, "동네카페 1만"),
             ("해외결제 USD 12.00 승인", nil, .unknown, "해외결제 USD"),
@@ -52,7 +73,10 @@ final class AutoRecorderTests: XCTestCase {
 
     func testIgnoresNoticesWithoutMoneyMoving() {
         for text in ["30,000원 송금 요청이 왔어요", "(광고) 10,000원 받았어요", "새 기기에서 로그인했습니다",
-                     "내일 카드대금 300,000원 출금 예정", "잔액 부족으로 5,500원 결제 실패", "이번 달 청구 금액 300,000원"] {
+                     "내일 카드대금 300,000원 출금 예정", "잔액 부족으로 5,500원 결제 실패", "이번 달 청구 금액 300,000원",
+                     "지금 결제하면 3,000원 드려요", "30,000원 이상 결제 시 사은품 증정", "친구에게 송금하고 1,000원 받아가세요",
+                     "출금 한도가 5,000,000원으로 변경되었습니다", "정기결제가 해지되었습니다 4,900원",
+                     "7,900원 정기결제가 내일 진행돼요", "15,000원 환불 예정입니다"] {
             XCTAssertEqual(receive(text).status, .ignored, text)
         }
         XCTAssertTrue(data.entries.isEmpty)
@@ -216,6 +240,50 @@ final class AutoRecorderTests: XCTestCase {
         XCTAssertTrue(data.inbox.isEmpty)
     }
 
+    func testVoucherPaymentAtChargingStationIsSpending() {
+        receive("100,000원 충전 완료", "푸른장터")
+        for (index, text) in ["30,000원 결제 완료\n강남LPG충전소\n잔액 70,000원", "15,000원 결제 (충전금 사용)\n동네카페\n잔액 55,000원"].enumerated() {
+            receive(text, "푸른장터", after: 30)
+            XCTAssertEqual(data.voucherBalance(voucherA).face, [70_000, 55_000][index])
+        }
+        XCTAssertEqual(summary.spent, 27_000 + 13_500)
+        receive("15,000원 결제 취소, 충전금으로 환불\n동네카페\n잔액 70,000원", "푸른장터", after: 5)
+        XCTAssertEqual(summary.spent, 27_000)
+        XCTAssertEqual(data.voucherBalance(voucherA).face, 70_000)
+        XCTAssertTrue(data.inbox.isEmpty)
+    }
+
+    func testChargeCancelReducesBalance() {
+        // 돌려받은 돈의 입금 알림이 먼저 와도, 나중에 와도 수입으로 세지 않는다.
+        for depositFirst in [false, true] {
+            data = DemoData.named()
+            receive("다라뱅크\n출금 90,000원 푸른장터", after: 60)
+            receive("100,000원 충전 완료", "푸른장터", after: 1)
+            XCTAssertEqual(data.voucherBalance(voucherA).face, 100_000)
+            now += 30 * 60
+            if depositFirst { receive("다라뱅크\n90,000원 입금") }
+            receive("100,000원 충전 취소 완료\n잔액 0원", "푸른장터", after: 1)
+            if !depositFirst { receive("다라뱅크\n90,000원 입금", after: 1) }
+            XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance())
+            XCTAssertEqual(summary.income, 0)
+            XCTAssertEqual(summary.spent, 0)
+            XCTAssertTrue(data.inbox.isEmpty)
+            // 그 뒤에 들어온 같은 금액은 진짜 수입이다.
+            receive("다라뱅크\n90,000원 입금", after: 60)
+            XCTAssertEqual(summary.income, 90_000)
+        }
+    }
+
+    func testUnknownChargeCancelIsAskedAndReducesBalance() {
+        data.fixVoucher(voucherA, to: 50_000, as: .charged, at: now)
+        receive("30,000원 충전 취소, 27,000원 환불\n잔액 20,000원", "푸른장터", after: 30)
+        XCTAssertEqual(data.inbox.map(\.reason), [.refund])
+        XCTAssertTrue(data.isChargeCancel(data.inbox[0]))
+        data.resolve(data.inbox[0].id, as: .record)
+        XCTAssertEqual(data.voucherBalance(voucherA), VoucherBalance(face: 20_000, paid: 18_000))
+        XCTAssertEqual(summary.spent, 0)
+    }
+
     func testBankNoticeFirstThenVoucherNotice() {
         // 통장 이름만으로 충전을 알면 할인율로 계산하고, 뒤에 온 알림으로 맞춘다.
         receive("다라뱅크\n푸른장터상품권 85,000원 출금")
@@ -331,6 +399,21 @@ final class AutoRecorderTests: XCTestCase {
             receive("떡집 5,000원 결제 잔액 \(balance)원", "고을장터", after: 30)
             XCTAssertNoThrow(try LedgerFile.decode(LedgerFile.encode(data)), balance)
         }
+    }
+
+    /// 기록을 늦게 읽어 잠금 설정이 나중에 켜져도, 본인 확인 없이는 열리지 않는다.
+    @MainActor
+    func testLockOpensOnlyAfterCheckInSameVisit() {
+        let lock = LockSession()
+        XCTAssertFalse(lock.unlocked)
+        let first = lock.visit
+        lock.open(first)
+        XCTAssertTrue(lock.unlocked)
+        lock.close()
+        lock.open(first)
+        XCTAssertFalse(lock.unlocked, "앱을 나가기 전에 시작한 확인으로 열리면 안 된다")
+        lock.open(lock.visit)
+        XCTAssertTrue(lock.unlocked)
     }
 
     // MARK: 파일

@@ -5,7 +5,7 @@ on:
     inputs:
       suites:
         description: 돌릴 테스트 묶음(JSON 목록)
-        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testExpiryAndGuide", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
+        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testLateLock", "BudgetUITests/BudgetUITests/testExpiryAndGuide", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
       ipa:
         description: 아이폰 설치 파일도 만들기
         type: boolean
@@ -24,7 +24,7 @@ jobs:
       - name: 테스트 이름 확인
         # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
-          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testExpiryAndGuide BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
+          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testExpiryAndGuide BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
           jq -e --arg known "$KNOWN" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
         run: |
@@ -101,6 +101,17 @@ jobs:
         with:
           name: BudgetTests
           path: build/out/BudgetTests
+          retention-days: 7
+      - name: 테스트 - 앱 잠금
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testLateLock') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testLateLock
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testLateLock') }}
+        timeout-minutes: 5
+        with:
+          name: testLateLock
+          path: build/out/testLateLock
           retention-days: 7
       - name: 테스트 - 만료 알림과 안내
         if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testExpiryAndGuide') }}

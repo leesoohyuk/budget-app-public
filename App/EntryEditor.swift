@@ -17,7 +17,7 @@ struct EntryEditor: View {
         original = inboxID == nil ? entry : nil
         var entry = entry
         // 상품권 결제는 가게에서 낸 금액을 보여 주고, 저장할 때 실제 부담으로 바꾼다.
-        if let shown = entry, !shown.isCharge { entry?.amount = shown.faceValue }
+        if let shown = entry, !shown.isCharge, !shown.isChargeCancel { entry?.amount = shown.faceValue }
         _pickedCategory = State(initialValue: entry?.categoryID != nil)
         _draft = State(initialValue: entry ?? LedgerEntry(date: Date(), kind: .expense, amount: 0, merchant: ""))
     }
@@ -30,7 +30,7 @@ struct EntryEditor: View {
                         ForEach(EntryKind.allCases) { Text($0.title).tag($0) }
                     }
                     HStack {
-                        Text(voucher != nil ? "상품권 금액" : draft.isCharge ? "낸 돈" : "금액")
+                        Text(voucher != nil ? "상품권 금액" : draft.isCharge ? "낸 돈" : draft.isChargeCancel ? "돌려받은 돈" : "금액")
                         AmountField(value: $draft.amount, id: "amount", autofocus: draft.amount == 0)
                     }
                     if let voucher {
@@ -142,7 +142,7 @@ struct EntryEditor: View {
             entry.amount = cost(voucher)
         } else if let account = store.data.prepaid(entry.chargeTo) {
             entry.face = entry.face ?? account.face(for: entry.amount)
-        } else {
+        } else if !(entry.isChargeCancel && store.data.prepaid(entry.accountID) != nil) {
             entry.face = nil
         }
         if entry.kind == .income || entry.kind == .transfer { entry.categoryID = nil }

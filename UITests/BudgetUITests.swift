@@ -25,6 +25,17 @@ final class BudgetUITests: XCTestCase {
         return element.label
     }
 
+    /// 앱이 켜진 뒤에 잠금 설정을 읽어도 잠겨야 한다.
+    func testLateLock() {
+        launch(["-reset", "-demo", "-late-lock"])
+        XCTAssertEqual(label("remaining"), "500,000원")
+        XCTAssertTrue(app.staticTexts["가계부가 잠겨 있습니다"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["잠금 풀기"].exists)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.staticTexts["remaining"].isHittable)
+        shot("lock")
+    }
+
     func testDemoScreens() {
         launch(["-reset", "-demo"])
         XCTAssertEqual(label("remaining"), "500,000원")
