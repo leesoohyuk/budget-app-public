@@ -32,7 +32,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")
           xcodebuild test -project Budget.xcodeproj -scheme Budget -only-testing:"$SUITE" \
             -destination "id=$ID" -derivedDataPath build/test -resultBundlePath build/result.xcresult \
-            | grep -vE "^    (cd|export|/Applications|builtin)" | tail -250
+            | grep --line-buffered -E "error:|warning: .*AppIcon|Test Case|RESULT|Tap |Executed|TEST |BUILD "
       - name: 화면 사진 꺼내기
         if: always()
         run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/shots
@@ -64,6 +64,8 @@ jobs:
           # 설치 도구가 공유 폴더 권한을 알아보도록 권한 목록만 임시 서명으로 넣는다.
           codesign -f -s - --entitlements Generated/Widget.entitlements build/Payload/Budget.app/PlugIns/BudgetWidget.appex
           codesign -f -s - --entitlements Generated/App.entitlements build/Payload/Budget.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" build/Payload/Budget.app/Info.plist | grep -qx AppIcon
+          test -f build/Payload/Budget.app/Assets.car
           codesign -d --entitlements - --xml build/Payload/Budget.app | grep -q group.com.mybudget.shared
           codesign -d --entitlements - --xml build/Payload/Budget.app/PlugIns/BudgetWidget.appex | grep -q group.com.mybudget.shared
           (cd build && zip -qry Budget.ipa Payload)

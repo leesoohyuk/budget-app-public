@@ -8,3 +8,4 @@ private/
 *.png
 *.jpg
 *.mp4
+!App/Assets.xcassets/**

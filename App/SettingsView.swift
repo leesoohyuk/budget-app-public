@@ -145,8 +145,11 @@ struct AccountEditor: View {
             Form {
                 Section {
                     TextField("이름", text: $account.name)
-                    TextField("알림에서 찾을 다른 말 (쉼표로 구분)", text: Binding(
-                        get: { account.keywords ?? "" }, set: { account.keywords = $0.isEmpty ? nil : $0 }))
+                    LabeledContent("알림 속 다른 이름") {
+                        TextField("쉼표로 구분", text: Binding(
+                            get: { account.keywords ?? "" }, set: { account.keywords = $0.isEmpty ? nil : $0 }))
+                            .multilineTextAlignment(.trailing)
+                    }
                     Picker("종류", selection: $account.role) {
                         Text("카드·통장").tag(AccountRole?.none)
                         Text("충전식 상품권").tag(AccountRole?.some(.prepaid))
