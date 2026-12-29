@@ -5,7 +5,7 @@ on:
     inputs:
       suites:
         description: 돌릴 테스트 묶음(JSON 목록)
-        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testLateLock", "BudgetUITests/BudgetUITests/testExpiryAndGuide", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
+        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testLateLock", "BudgetUITests/BudgetUITests/testWeeklyExpiry", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
       ipa:
         description: 아이폰 설치 파일도 만들기
         type: boolean
@@ -24,7 +24,7 @@ jobs:
       - name: 테스트 이름 확인
         # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
-          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testExpiryAndGuide BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
+          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
           jq -e --arg known "$KNOWN" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
         run: |
@@ -73,26 +73,32 @@ jobs:
           echo "SIM=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID"
           xcrun simctl bootstatus "$ID" | tail -1
-          sleep 30
+          # 켠 직후에는 뒷작업이 많아 알림 허용 창 같은 것이 몇 분씩 늦는다. 맥이 한가해질 때까지 최대 5분 기다린다.
+          for i in $(seq 20); do
+            sleep 15; LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "바쁜 정도 $LOAD"
+            [ "$LOAD" -lt 5 ] && break
+          done
       - name: 테스트 실행기 만들기
-        # 테스트 하나가 멈춰도 15분에 끊고, 기록과 사진을 남긴 뒤 다음으로 넘어간다.
+        # 쓰는 법: run-test.sh 이름 제한시간(초) 테스트... 멈춰도 제한 시간에 끊고 기록과 사진을 남긴다.
         run: |
           cat > run-test.sh <<'SH'
           limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
-          OUT="build/out/${1##*/}"; mkdir -p "$OUT"
+          NAME=$1; LIMIT=$2; shift 2
+          OUT="build/out/$NAME"; mkdir -p "$OUT"
           df -h / | tail -1; memory_pressure | tail -1
           # 맥이 멈추는 원인을 찾도록 메모리와 바쁜 프로그램을 적는다.
           (while :; do date +%T; memory_pressure | tail -1; sysctl vm.swapusage
              top -l 2 -s 1 -n 6 -o cpu -stats command,cpu,mem | tail -6; top -l 1 -n 5 -o mem -stats command,mem | tail -5
              grep -E "^ +t = |Test Case" "$OUT/log.txt" | tail -1; sleep 20; done) > "$OUT/mac.txt" 2>&1 &
           MONITOR=$!
-          limit 900 xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget -only-testing:"$1" \
+          limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
             -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
-            -parallel-testing-enabled NO -collect-test-diagnostics never > "$OUT/log.txt" 2>&1
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 > "$OUT/log.txt" 2>&1
           CODE=$?
           kill $MONITOR; tail -120 "$OUT/mac.txt"
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
-          [ $CODE = 142 ] && { echo "15분을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
+          [ $CODE = 142 ] && { echo "제한 시간을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
           limit 120 xcrun xcresulttool export attachments --path "$OUT.xcresult" --output-path "$OUT/shots" > /dev/null
           exit $CODE
           SH
@@ -100,7 +106,7 @@ jobs:
       - name: 테스트 - 계산과 기록
         if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetTests') }}
         timeout-minutes: 20
-        run: bash run-test.sh BudgetTests
+        run: bash run-test.sh BudgetTests 900 BudgetTests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetTests') }}
         timeout-minutes: 5
@@ -108,80 +114,17 @@ jobs:
           name: BudgetTests
           path: build/out/BudgetTests
           retention-days: 7
-      - name: 테스트 - 앱 잠금
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testLateLock') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testLateLock
+      # 테스트를 하나씩 따로 시작하면 준비에만 몇 분씩 든다. 화면 테스트는 한 번에 이어서 돌린다.
+      - name: 테스트 - 화면
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/') }}
+        timeout-minutes: 45
+        run: |
+          LIST=$(jq -r '.[] | select(startswith("BudgetUITests/"))' <<< "$SUITES")
+          bash run-test.sh screens 2100 $LIST
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testLateLock') }}
-        timeout-minutes: 5
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/') }}
+        timeout-minutes: 10
         with:
-          name: testLateLock
-          path: build/out/testLateLock
-          retention-days: 7
-      - name: 테스트 - 만료 알림과 안내
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testExpiryAndGuide') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testExpiryAndGuide
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testExpiryAndGuide') }}
-        timeout-minutes: 5
-        with:
-          name: testExpiryAndGuide
-          path: build/out/testExpiryAndGuide
-          retention-days: 7
-      - name: 테스트 - 아일랜드
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testIsland') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testIsland
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testIsland') }}
-        timeout-minutes: 5
-        with:
-          name: testIsland
-          path: build/out/testIsland
-          retention-days: 7
-      - name: 테스트 - 전체 화면
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testDemoScreens') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testDemoScreens
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testDemoScreens') }}
-        timeout-minutes: 5
-        with:
-          name: testDemoScreens
-          path: build/out/testDemoScreens
-          retention-days: 7
-      - name: 테스트 - 확인함
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testInbox') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testInbox
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testInbox') }}
-        timeout-minutes: 5
-        with:
-          name: testInbox
-          path: build/out/testInbox
-          retention-days: 7
-      - name: 테스트 - 상품권
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testVoucher') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testVoucher
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testVoucher') }}
-        timeout-minutes: 5
-        with:
-          name: testVoucher
-          path: build/out/testVoucher
-          retention-days: 7
-      - name: 테스트 - 처음 쓰기
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testFirstUseFlow') }}
-        timeout-minutes: 20
-        run: bash run-test.sh BudgetUITests/BudgetUITests/testFirstUseFlow
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testFirstUseFlow') }}
-        timeout-minutes: 5
-        with:
-          name: testFirstUseFlow
-          path: build/out/testFirstUseFlow
+          name: screens
+          path: build/out/screens
           retention-days: 7

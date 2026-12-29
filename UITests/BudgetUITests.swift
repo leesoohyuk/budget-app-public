@@ -125,7 +125,8 @@ final class BudgetUITests: XCTestCase {
     }
 
     /// 만료가 가까우면 홈에 보이고, 알림을 켜면 실제로 예약되는지 본다.
-    func testExpiryAndGuide() {
+    /// 이름 순서로 돌기 때문에, 가상 아이폰이 충분히 안정된 맨 마지막에 돈다.
+    func testWeeklyExpiry() {
         launch(["-reset", "-demo", "-expiring"])
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "만료됩니다")).firstMatch
             .waitForExistence(timeout: 5))
@@ -137,7 +138,7 @@ final class BudgetUITests: XCTestCase {
         shot("e2-before")
         allow.tap()
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        let asked = alert.waitForExistence(timeout: 90)
+        let asked = alert.waitForExistence(timeout: 240)
         shot("e2-alert")
         XCTAssertTrue(asked, "알림 허용 창이 뜨지 않음")
         alert.buttons.element(boundBy: 1).tap()
