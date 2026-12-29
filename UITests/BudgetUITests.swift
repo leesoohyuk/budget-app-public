@@ -147,7 +147,8 @@ final class BudgetUITests: XCTestCase {
         // 실제로 예약된 알림의 시각이 나와야 한다.
         let next = app.staticTexts.matching(NSPredicate(
             format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch
-        // 쉬지 않고 물어보면 느린 맥이 더 느려져서 가끔만 본다.
+        // 예약하는 동안 화면에 물어보면 가상 아이폰이 통째로 답하지 않게 된다. 먼저 묻지 않고 기다린다.
+        Thread.sleep(forTimeInterval: 90)
         for _ in 0..<30 where !next.exists { Thread.sleep(forTimeInterval: 5) }
         if !next.exists {
             shot("e2-missing")
