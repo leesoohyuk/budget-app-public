@@ -351,7 +351,11 @@ final class VideoScenes: XCTestCase {
     func test11Safety() {
         scene("11", "백업, 앱 잠금, 만료 안내")
         tab("설정"); press("백업 파일 만들기")
-        say("저장할 곳을 고르는 아이폰 화면입니다.", 5)
+        let save = app.buttons.matching(NSPredicate(format: "label IN %@", ["저장", "이동", "Save", "Move"])).firstMatch
+        let ready = save.waitForExistence(timeout: 120)
+        if !ready { different.append("11 백업 저장 화면이 안 나옴") }
+        Thread.sleep(forTimeInterval: 3)
+        say(ready ? "저장할 곳을 고르는 아이폰 화면입니다." : "저장할 곳을 고르는 화면이 제때 나오지 않았습니다.", 5)
         launch(["-reset", "-demo", "-late-lock"])
         XCTAssertTrue(app.staticTexts["가계부가 잠겨 있습니다"].waitForExistence(timeout: 60))
         say("앱 잠금을 켜면 이 화면이 먼저 나옵니다. Face ID는 가상 아이폰에서 보여 줄 수 없습니다.", 5)
