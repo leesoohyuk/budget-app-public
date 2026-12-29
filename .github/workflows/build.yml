@@ -103,7 +103,12 @@ jobs:
           # 맥이 멈추는 원인을 찾도록 메모리와 바쁜 프로그램을 적는다.
           (while :; do date +%T; memory_pressure | tail -1; sysctl vm.swapusage
              top -l 2 -s 1 -n 6 -o cpu -stats command,cpu,mem | tail -6; top -l 1 -n 5 -o mem -stats command,mem | tail -5
-             grep -E "^ +t = |Test Case" "$OUT/log.txt" | tail -1; sleep 20; done) > "$OUT/mac.txt" 2>&1 &
+             grep -E "^ +t = |Test Case" "$OUT/log.txt" | tail -1
+             # 화면이 답하지 않으면 앱이 멈춘 것인지 가상 아이폰이 멈춘 것인지 가린다.
+             if tail -3 "$OUT/log.txt" | grep -q "(retry" && [ "$(ls "$OUT"/stuck-* 2>/dev/null | wc -l)" -lt 9 ]; then
+               for P in Budget SpringBoard SimRenderServer; do sample $P 2 -file "$OUT/stuck-$P-$(date +%H%M%S).txt"; done
+             fi
+             sleep 20; done) > "$OUT/mac.txt" 2>&1 &
           MONITOR=$!
           limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
             -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \

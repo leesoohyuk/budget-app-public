@@ -183,6 +183,10 @@ final class VideoScenes: XCTestCase {
     // MARK: 장면
 
     func test01Open() {
+        // 한 번 켜야 가상 아이폰에 앱이 깔린다. 기록은 남지 않는다.
+        app.launch()
+        _ = app.staticTexts["remaining"].waitForExistence(timeout: 60)
+        app.terminate()
         scene("01", "아이콘을 눌러 처음 열기", [])
         goHome()
         let icon = home.icons["가계부"].firstMatch
@@ -357,5 +361,21 @@ final class VideoScenes: XCTestCase {
         say("단축어를 만드는 안내입니다. 따라 할 수 있을지 봐 주세요.", 5)
         app.swipeUp(velocity: .slow)
         say("앱마다 한 번씩 해야 합니다.", 4)
+    }
+
+    func test12Reminder() {
+        scene("12", "만료 알림 켜기", ["-reset", "-demo", "-expiring"])
+        tab("설정"); app.swipeUp()
+        press("만료 알림 켜기")
+        let alert = home.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 240), "알림 허용 창이 뜨지 않음")
+        say("아이폰이 알림을 허용할지 묻습니다.")
+        press(alert.buttons.element(boundBy: 1), "허용")
+        Thread.sleep(forTimeInterval: 10)
+        let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "다음 알림")).firstMatch
+        for _ in 0..<30 where !next.exists { Thread.sleep(forTimeInterval: 5) }
+        log("check", "다음 알림", "시각이 나옴", next.exists ? next.label : "안 나옴")
+        if !next.exists { different.append("12 다음 알림 안 나옴") }
+        say("예약한 시각이 보입니다.", 4)
     }
 }
