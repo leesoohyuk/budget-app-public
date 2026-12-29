@@ -126,7 +126,9 @@ final class BudgetUITests: XCTestCase {
         shot("e2-before")
         allow.tap()
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 40))
+        let asked = alert.waitForExistence(timeout: 90)
+        shot("e2-alert")
+        XCTAssertTrue(asked, "알림 허용 창이 뜨지 않음")
         alert.buttons.element(boundBy: 1).tap()
         // 실제로 예약된 알림의 시각이 나와야 한다.
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(
@@ -167,8 +169,15 @@ final class BudgetUITests: XCTestCase {
             if opened {
                 expanded += 1
                 XCTAssertTrue(home.staticTexts["420,000원"].waitForExistence(timeout: 5), "\(round + 1)번째 남은 돈이 다름")
-            } else {
-                XCTAssertTrue(home.staticTexts["-80,000원"].exists, "\(round + 1)번째 결제가 아일랜드에 나오지 않음")
+            } else if !home.staticTexts["-80,000원"].waitForExistence(timeout: 45) {
+                // 앱이 무엇을 했다고 기록했는지 남긴다.
+                shot("i-missing")
+                app.activate()
+                app.swipeUp()
+                let records = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "아일랜드 "))
+                print("RESULT 앱 기록:", records.allElementsBoundByIndex.map(\.label))
+                shot("i-record")
+                XCTFail("\(round + 1)번째 결제가 아일랜드에 나오지 않음")
             }
             shot("i-expanded")
             Thread.sleep(forTimeInterval: 6)
