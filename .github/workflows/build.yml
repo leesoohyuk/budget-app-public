@@ -57,17 +57,23 @@ jobs:
           path: build/Budget.ipa
           if-no-files-found: error
           retention-days: 14
+      # 무료 맥은 메모리가 7GB라 가상 아이폰을 켠 채 빌드하면 멈추기도 한다. 빌드를 먼저 끝내고 켠다.
+      - name: 테스트용 빌드
+        timeout-minutes: 15
+        run: |
+          sudo mdutil -a -i off > /dev/null || true
+          xcodebuild build-for-testing -project Budget.xcodeproj -scheme Budget \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath build/test \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO -quiet
       - name: 가상 아이폰 켜기
+        timeout-minutes: 10
         run: |
           set -eo pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")
           echo "SIM=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID"
           xcrun simctl bootstatus "$ID" | tail -1
-      - name: 테스트용 빌드
-        run: |
-          xcodebuild build-for-testing -project Budget.xcodeproj -scheme Budget \
-            -destination "id=$SIM" -derivedDataPath build/test -quiet
+          sleep 30
       - name: 테스트 실행기 만들기
         # 테스트 하나가 멈춰도 15분에 끊고, 기록과 사진을 남긴 뒤 다음으로 넘어간다.
         run: |
