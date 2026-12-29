@@ -5,7 +5,7 @@ on:
     inputs:
       suites:
         description: 돌릴 테스트 묶음(JSON 목록)
-        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testFirstUseFlow", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testExpiryAndGuide"]'
+        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testExpiryAndGuide", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
       ipa:
         description: 아이폰 설치 파일도 만들기
         type: boolean
@@ -16,16 +16,16 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       SUITES: ${{ inputs.suites }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: 테스트 이름 확인
+        # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
-          set -eo pipefail
-          jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and test("\\A[A-Za-z0-9_/]+\\z"))' <<< "$SUITES"
-          jq -r '.[] | "-only-testing:" + .' <<< "$SUITES" > suites.txt
+          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testExpiryAndGuide BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
+          jq -e --arg known "$KNOWN" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
         run: |
           command -v xcodegen || brew install xcodegen
@@ -68,22 +68,97 @@ jobs:
         run: |
           xcodebuild build-for-testing -project Budget.xcodeproj -scheme Budget \
             -destination "id=$SIM" -derivedDataPath build/test -quiet
-      - name: 테스트 이어서 돌리기
-        # 제한에 걸려도 사진을 올릴 시간을 남긴다. 한 테스트가 멈추면 그것만 끊고 다음으로 넘어간다.
-        timeout-minutes: 40
+      - name: 테스트 실행기 만들기
+        # 테스트 하나가 멈춰도 15분에 끊고, 기록과 사진을 남긴 뒤 다음으로 넘어간다.
         run: |
-          set -o pipefail
-          xargs xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget \
-            -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath build/result.xcresult \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 < suites.txt \
-            | grep --line-buffered -E "error:|Test Case|RESULT|Executed|TEST "
-      - name: 화면 사진 꺼내기
-        if: always()
-        run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/shots
+          cat > run-test.sh <<'SH'
+          limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
+          OUT="build/out/${1##*/}"; mkdir -p "$OUT"
+          df -h / | tail -1; memory_pressure | tail -1
+          limit 900 xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget -only-testing:"$1" \
+            -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
+            -parallel-testing-enabled NO -collect-test-diagnostics never > "$OUT/log.txt" 2>&1
+          CODE=$?
+          grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
+          [ $CODE = 142 ] && { echo "15분을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
+          limit 120 xcrun xcresulttool export attachments --path "$OUT.xcresult" --output-path "$OUT/shots" > /dev/null
+          exit $CODE
+          SH
+          echo "READY=1" >> "$GITHUB_ENV"
+      - name: 테스트 - 계산과 기록
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetTests') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetTests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetTests') }}
+        timeout-minutes: 5
         with:
-          name: shots
-          path: build/shots
+          name: BudgetTests
+          path: build/out/BudgetTests
+          retention-days: 7
+      - name: 테스트 - 만료 알림과 안내
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testExpiryAndGuide') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testExpiryAndGuide
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testExpiryAndGuide') }}
+        timeout-minutes: 5
+        with:
+          name: testExpiryAndGuide
+          path: build/out/testExpiryAndGuide
+          retention-days: 7
+      - name: 테스트 - 아일랜드
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testIsland') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testIsland
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testIsland') }}
+        timeout-minutes: 5
+        with:
+          name: testIsland
+          path: build/out/testIsland
+          retention-days: 7
+      - name: 테스트 - 전체 화면
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testDemoScreens') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testDemoScreens
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testDemoScreens') }}
+        timeout-minutes: 5
+        with:
+          name: testDemoScreens
+          path: build/out/testDemoScreens
+          retention-days: 7
+      - name: 테스트 - 확인함
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testInbox') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testInbox
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testInbox') }}
+        timeout-minutes: 5
+        with:
+          name: testInbox
+          path: build/out/testInbox
+          retention-days: 7
+      - name: 테스트 - 상품권
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testVoucher') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testVoucher
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testVoucher') }}
+        timeout-minutes: 5
+        with:
+          name: testVoucher
+          path: build/out/testVoucher
+          retention-days: 7
+      - name: 테스트 - 처음 쓰기
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testFirstUseFlow') }}
+        timeout-minutes: 20
+        run: bash run-test.sh BudgetUITests/BudgetUITests/testFirstUseFlow
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(fromJSON(inputs.suites), 'BudgetUITests/BudgetUITests/testFirstUseFlow') }}
+        timeout-minutes: 5
+        with:
+          name: testFirstUseFlow
+          path: build/out/testFirstUseFlow
           retention-days: 7

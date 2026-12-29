@@ -90,6 +90,5 @@ schemes:
         BudgetUITests: [test]
     test:
       targets: [BudgetTests, BudgetUITests]
-      captureScreenshotsAutomatically: true
-      deleteScreenshotsWhenEachTestSucceeds: false
-      preferredScreenCaptureFormat: screenRecording
+      # 화면 녹화는 느린 맥에 부담이 된다. 필요한 장면은 테스트가 직접 찍는다.
+      captureScreenshotsAutomatically: false
