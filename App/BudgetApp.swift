@@ -71,8 +71,15 @@ struct RootView: View {
             case .active:
                 store.reloadIfNeeded()
                 Task { await ExpiryReminder.schedule() }
+                #if DEBUG
+                DemoFeed.prepare()
+                #endif
                 if store.data.settings.lockEnabled && !lock.unlocked { unlock() }
-            case .background: lock.close()
+            case .background:
+                lock.close()
+                #if DEBUG
+                DemoFeed.next()
+                #endif
             default: break
             }
         }

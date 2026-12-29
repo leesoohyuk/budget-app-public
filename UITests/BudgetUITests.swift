@@ -145,8 +145,15 @@ final class BudgetUITests: XCTestCase {
         XCTAssertTrue(asked, "알림 허용 창이 뜨지 않음")
         alert.buttons.element(boundBy: 1).tap()
         // 실제로 예약된 알림의 시각이 나와야 한다.
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
-            format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch.waitForExistence(timeout: 180), "다음 알림 시각이 나오지 않음")
+        let next = app.staticTexts.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND label CONTAINS %@", "다음 알림", "월")).firstMatch
+        // 쉬지 않고 물어보면 느린 맥이 더 느려져서 가끔만 본다.
+        for _ in 0..<30 where !next.exists { Thread.sleep(forTimeInterval: 5) }
+        if !next.exists {
+            shot("e2-missing")
+            print("RESULT 설정 화면:", app.staticTexts.allElementsBoundByIndex.map(\.label))
+        }
+        XCTAssertTrue(next.exists, "다음 알림 시각이 나오지 않음")
         shot("e2-settings")
         app.buttons["자동 기록 켜는 법"].tap()
         XCTAssertTrue(app.staticTexts["만들어야 할 자동화"].waitForExistence(timeout: 5) || app.staticTexts["앱마다 한 번씩"].exists)

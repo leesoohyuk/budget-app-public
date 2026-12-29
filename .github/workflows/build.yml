@@ -25,7 +25,8 @@ jobs:
         # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
           KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
-          jq -e --arg known "$KNOWN" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
+          SCENES=$(grep -oE "func test[0-9]+[A-Za-z]+" UITests/VideoScenes.swift | sed "s|func |BudgetUITests/VideoScenes/|" | tr "\n" " ")
+          jq -e --arg known "$KNOWN $SCENES" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
         run: |
           command -v xcodegen || brew install xcodegen
@@ -107,7 +108,7 @@ jobs:
           limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
             -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 > "$OUT/log.txt" 2>&1
+            -test-timeouts-enabled YES -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
           CODE=$?
           kill $MONITOR; tail -120 "$OUT/mac.txt"
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
@@ -129,15 +130,65 @@ jobs:
           retention-days: 7
       # 테스트를 하나씩 따로 시작하면 준비에만 몇 분씩 든다. 화면 테스트는 한 번에 이어서 돌린다.
       - name: 테스트 - 화면
-        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/') }}
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/BudgetUITests/') }}
         timeout-minutes: 45
         run: |
-          LIST=$(jq -r '.[] | select(startswith("BudgetUITests/"))' <<< "$SUITES")
+          LIST=$(jq -r '.[] | select(startswith("BudgetUITests/BudgetUITests/"))' <<< "$SUITES")
           bash run-test.sh screens 2100 $LIST
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/') }}
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/BudgetUITests/') }}
         timeout-minutes: 10
         with:
           name: screens
           path: build/out/screens
+          retention-days: 7
+      # 소개 겸 검사 영상. 테스트가 부탁할 때마다 화면을 장면별로 녹화한다.
+      - name: 영상 - 장면 녹화
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/VideoScenes/') }}
+        timeout-minutes: 60
+        run: |
+          cat > recorder.py <<'PY'
+          import os, pathlib, signal, subprocess, sys, time
+          folder, sim = pathlib.Path("/tmp/budget-video"), sys.argv[1]
+          running = {}
+          while True:
+              for request in folder.glob("*.start"):
+                  name = request.stem
+                  request.unlink()
+                  notes = folder / f"{name}.recorder.txt"
+                  output = open(notes, "w")
+                  started = time.time()
+                  process = subprocess.Popen(["xcrun", "simctl", "io", sim, "recordVideo", "--codec=h264", "--force",
+                                              str(folder / f"{name}.mp4")], stderr=output, stdout=output)
+                  while time.time() - started < 50 and process.poll() is None:
+                      if "Recording started" in notes.read_text():
+                          break
+                      time.sleep(0.05)
+                  running[name] = process
+                  (folder / f"{name}.ready").write_text(f"{time.time():.3f}")
+              for request in folder.glob("*.stop"):
+                  name = request.stem
+                  request.unlink()
+                  process = running.pop(name, None)
+                  if process and process.poll() is None:
+                      process.send_signal(signal.SIGINT)
+                      try: process.wait(80)
+                      except subprocess.TimeoutExpired: process.kill()
+                  (folder / f"{name}.done").write_text(f"{time.time():.3f}")
+              time.sleep(0.05)
+          PY
+          rm -rf /tmp/budget-video; mkdir -p /tmp/budget-video
+          python3 -u recorder.py "$SIM" > recorder.log 2>&1 &
+          RECORDER=$!
+          LIST=$(jq -r '.[] | select(startswith("BudgetUITests/VideoScenes/"))' <<< "$SUITES")
+          CODE=0; ALLOWANCE=900 bash run-test.sh video 3000 $LIST || CODE=$?
+          kill $RECORDER; cat recorder.log; ls -la /tmp/budget-video
+          cp -R /tmp/budget-video build/out/video/record
+          exit $CODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/VideoScenes/') }}
+        timeout-minutes: 15
+        with:
+          name: video
+          path: build/out/video
           retention-days: 7

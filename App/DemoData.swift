@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import UIKit
 
 /// 화면 확인용 가짜 자료. 계획서의 계산 예시와 같은 금액이다.
 enum DemoData {
@@ -58,6 +58,29 @@ enum DemoData {
         add(.transfer, 300_000, "다라뱅크", nil)
         add(.expense, 50_000, "모임 회비", nil, counting: .exclude)
         return data
+    }
+}
+
+/// 소개 영상용. 앱을 나갈 때마다 정해 둔 알림이 하나씩 온 것처럼 기록한다.
+/// 단축어가 부르는 것과 같은 코드를 쓴다. 단축어가 아니면 앱 밖에서 아일랜드를 새로 띄울 수 없어 미리 띄워 둔다.
+@MainActor
+enum DemoFeed {
+    private static var waiting = (ProcessInfo.processInfo.environment["FEED"] ?? "").components(separatedBy: "||").filter { !$0.isEmpty }
+
+    static func prepare() {
+        guard !waiting.isEmpty else { return }
+        try? PaymentDisplay.prepare(LedgerStore.shared.engine.summary(at: Date()))
+    }
+
+    static func next() {
+        guard !waiting.isEmpty else { return }
+        let text = waiting.removeFirst()
+        Task {
+            let work = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(work) }
+            try? await Task.sleep(for: .seconds(4))
+            _ = try? await NoticeRecorder.run(text)
+        }
     }
 }
 #endif

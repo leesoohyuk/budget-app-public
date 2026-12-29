@@ -34,12 +34,13 @@ enum ExpiryReminder {
         expiration.map { $0.timeIntervalSince(now) < 2 * 86_400 } ?? false
     }
 
-    /// 앱을 열거나 결제를 기록할 때마다 불러서, 갱신된 만료일로 알림을 다시 맞춘다. 다음 알림 시각을 돌려준다.
+    /// 앱을 열거나 결제를 기록할 때마다 불러서, 갱신된 만료일로 알림을 다시 맞춘다. 다음 알림 시각과, 넣지 못했으면 그 이유를 돌려준다.
     @discardableResult
-    static func schedule(expiration: Date? = InstallInfo.current.expiration, now: Date = Date()) async -> Date? {
+    static func schedule(expiration: Date? = InstallInfo.current.expiration, now: Date = Date()) async -> (next: Date?, problem: String?) {
         let center = UNUserNotificationCenter.current()
         // 권한 확인 호출은 답이 오래 안 올 때가 있어 쓰지 않는다. 권한이 없으면 아래에서 넣기가 실패한다.
-        guard let expiration else { return nil }
+        guard let expiration else { return (nil, nil) }
+        var problem: String?
         let plans = plans(expiration: expiration, now: now)
         // 같은 이름으로 넣으면 바뀌므로 먼저 지우지 않는다. 지우고 넣으면 동시에 두 번 불렸을 때 서로 지운다.
         center.removePendingNotificationRequests(withIdentifiers: ids.filter { id in !plans.contains { $0.id == id } })
@@ -49,11 +50,14 @@ enum ExpiryReminder {
             content.body = plan.body
             content.sound = .default
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: plan.date)
-            try? await center.add(UNNotificationRequest(
-                identifier: plan.id, content: content,
-                trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+            do {
+                try await center.add(UNNotificationRequest(
+                    identifier: plan.id, content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+            } catch { problem = error.localizedDescription }
         }
-        return await center.pendingNotificationRequests().filter { ids.contains($0.identifier) }
+        let next = await center.pendingNotificationRequests().filter { ids.contains($0.identifier) }
             .compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }.min()
+        return (next, problem)
     }
 }
