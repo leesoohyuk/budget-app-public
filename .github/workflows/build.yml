@@ -10,6 +10,9 @@ on:
         description: 아이폰 설치 파일도 만들기
         type: boolean
         default: true
+      ios:
+        description: 이 버전까지의 가상 아이폰만 쓰기(비우면 가장 새 버전)
+        default: ''
 permissions:
   contents: read
 # 맥을 기다리고 가상 아이폰을 켜는 시간이 테스트보다 훨씬 길다. 맥 한 대에서 한 번만 준비하고 이어서 돌린다.
@@ -19,6 +22,7 @@ jobs:
     timeout-minutes: 120
     env:
       SUITES: ${{ inputs.suites }}
+      IOS: ${{ inputs.ios }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: 테스트 이름 확인
@@ -72,12 +76,13 @@ jobs:
           set -eo pipefail
           # 맥에 미리 준비된 가장 새 iOS를 쓴다. 옛 버전은 처음 켤 때 훨씬 오래 걸린다.
           cat > pick.py <<'PY'
-          import json, re, sys
+          import json, os, re, sys
+          limit = tuple(map(int, (os.environ.get("IOS") or "99.0").split(".")))
           found = []
           for key, devices in json.load(sys.stdin)["devices"].items():
               version = re.fullmatch(r".*SimRuntime\.iOS-(\d+)-(\d+)", key)
               phones = [d for d in devices if d["name"].startswith("iPhone")]
-              if version and phones:
+              if version and phones and (int(version[1]), int(version[2])) <= limit:
                   found.append((int(version[1]), int(version[2]), phones[0]["name"], phones[0]["udid"]))
           best = max(found)
           print(best, file=sys.stderr)

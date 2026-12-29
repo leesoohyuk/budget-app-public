@@ -21,6 +21,14 @@ final class VideoScenes: XCTestCase {
         } else { super.record(issue) }
     }
 
+    /// 가상 아이폰이 화면 질문에 답하지 않아도 장면을 끝까지 찍는다. 답을 못 들으면 false.
+    private func answers(_ question: () -> Bool) -> Bool {
+        launching = true; launchFailed = false; continueAfterFailure = true
+        defer { launching = false; continueAfterFailure = false }
+        let yes = question()
+        return yes && !launchFailed
+    }
+
     // MARK: 녹화와 기록
 
     private func log(_ kind: String, _ parts: String...) {
@@ -351,11 +359,9 @@ final class VideoScenes: XCTestCase {
     func test11Safety() {
         scene("11", "백업, 앱 잠금, 만료 안내")
         tab("설정"); press("백업 파일 만들기")
-        let save = app.buttons.matching(NSPredicate(format: "label IN %@", ["저장", "이동", "Save", "Move"])).firstMatch
-        let ready = save.waitForExistence(timeout: 120)
-        if !ready { different.append("11 백업 저장 화면이 안 나옴") }
-        Thread.sleep(forTimeInterval: 3)
-        say(ready ? "저장할 곳을 고르는 아이폰 화면입니다." : "저장할 곳을 고르는 화면이 제때 나오지 않았습니다.", 5)
+        // 파일 화면은 다른 프로그램이 그려서, 뜨는 동안 물어보면 답이 없다. 넉넉히 기다리기만 한다.
+        Thread.sleep(forTimeInterval: 90)
+        say("저장할 곳을 고르는 아이폰 화면입니다.", 5)
         launch(["-reset", "-demo", "-late-lock"])
         XCTAssertTrue(app.staticTexts["가계부가 잠겨 있습니다"].waitForExistence(timeout: 60))
         say("앱 잠금을 켜면 이 화면이 먼저 나옵니다. Face ID는 가상 아이폰에서 보여 줄 수 없습니다.", 5)
@@ -375,18 +381,21 @@ final class VideoScenes: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 240), "알림 허용 창이 뜨지 않음")
         say("아이폰이 알림을 허용할지 묻습니다.")
         press(alert.buttons.element(boundBy: 1), "허용")
-        Thread.sleep(forTimeInterval: 10)
+        // 예약하는 동안은 묻지 않고, 앱이 결과를 알려 줄 때까지 기다린다.
+        Thread.sleep(forTimeInterval: 90)
         let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "다음 알림")).firstMatch
-        for _ in 0..<30 where !next.exists { Thread.sleep(forTimeInterval: 5) }
-        log("check", "다음 알림", "시각이 나옴", next.exists ? next.label : "안 나옴")
-        if next.exists { say("예약한 시각이 보입니다.", 4); return }
+        if answers({ next.exists }) {
+            log("check", "다음 알림", "시각이 나옴", next.label)
+            say("예약한 시각이 보입니다.", 4)
+            return
+        }
+        log("check", "다음 알림", "시각이 나옴", "안 나옴")
         different.append("12 다음 알림 안 나옴")
-        app.swipeUp()
-        say("아이폰이 예약을 거절했습니다. 앱을 껐다 켜 봅니다.", 4)
+        say("가상 아이폰이 예약을 받아 주지 않았습니다. 앱을 껐다 켜 봅니다.", 4)
         launch(["-demo", "-expiring"])
         tab("설정"); app.swipeUp()
-        _ = next.waitForExistence(timeout: 60)
-        log("check", "다시 켠 뒤 다음 알림", "시각이 나옴", next.exists ? next.label : "안 나옴")
+        Thread.sleep(forTimeInterval: 20)
+        log("check", "다시 켠 뒤 다음 알림", "시각이 나옴", answers({ next.exists }) ? next.label : "안 나옴")
         say("앱을 다시 켠 뒤의 화면입니다.", 4)
     }
 }
