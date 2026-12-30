@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: 계산 테스트
+        timeout-minutes: 5
         run: |
           mkdir -p q/Sources/Budget q/Tests/BudgetTests
           cp Shared/{LedgerModels,EntryType,CategoryGuess,BudgetEngine,PaymentParser,AutoRecorder,Voucher,LedgerFile}.swift App/DemoData.swift q/Sources/Budget/
@@ -38,7 +39,7 @@ jobs:
           import PackageDescription
           let package = Package(name: "Budget", targets: [.target(name: "Budget"), .testTarget(name: "BudgetTests", dependencies: ["Budget"])])
           SW
-          cd q && swift --version && swift test 2>&1 | grep -E "error|Executed|Fatal|crash|RESULT" | sort -u
+          cd q && swift --version && swift test 2>&1 | grep -E "error|Executed|Fatal|crash|RESULT|[0-9]{1,3}\.[0-9]+ seconds\)" | sort -u
           test ${PIPESTATUS[0]} = 0
   build:
     if: ${{ !inputs.quick }}

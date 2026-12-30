@@ -82,7 +82,12 @@ enum AmountText {
     /// 글자를 바꾼 뒤 쉼표를 다시 넣고, 커서는 뒤에 남은 숫자 개수를 기준으로 맞춘다.
     static func edit(_ old: String, _ range: NSRange, _ typed: String, limit: Int) -> (text: String, cursor: Int) {
         let text = old as NSString
-        var range = range
+        var range = range, typed = typed
+        // 붙여 넣은 글에서는 처음 나오는 숫자만 쓴다. "5,500.50"이 550,050원이 되면 안 된다.
+        if typed.count > 1 {
+            typed = typed.range(of: "[0-9][0-9,]*", options: .regularExpression).map { String(typed[$0]) } ?? ""
+            if typed.isEmpty, range.length == 0 { return (old, range.location) }
+        }
         // 쉼표만 지우면 아무 일도 없는 것처럼 보이므로 앞 숫자를 지운다.
         if typed.isEmpty, range.location > 0, text.substring(with: range) == "," {
             range = NSRange(location: range.location - 1, length: 2)

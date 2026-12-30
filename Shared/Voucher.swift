@@ -20,8 +20,8 @@ extension Account {
 
     /// face 원어치를 충전할 때 내는 돈.
     func price(of face: Int) -> Int { Self.scale(face, 100 - (discount ?? 0), 100) }
-    /// paid 원을 내면 충전되는 금액.
-    func face(for paid: Int) -> Int { Self.scale(paid, 100, max(1, 100 - (discount ?? 0))) }
+    /// paid 원을 내면 충전되는 금액. 저장할 수 있는 가장 큰 금액을 넘지 않는다.
+    func face(for paid: Int) -> Int { min(Self.scale(paid, 100, max(1, 100 - (discount ?? 0))), LedgerData.maxAmount) }
 
     static func scale(_ value: Int, _ up: Int, _ down: Int) -> Int {
         Int((Double(value) * Double(up) / Double(down)).rounded())

@@ -198,9 +198,18 @@ enum PaymentParser {
 
     /// 양쪽이 모두 있는 "보낸 쪽 → 받은 쪽". 내 통장 쪽은 빈 글자로 돌려준다.
     private static func arrow(_ text: String, _ accountNames: [String]) -> (from: String, to: String)? {
-        guard let sides = all(text, #"([^\n→➔➜⇒>]*[가-힣A-Za-z][^\n→➔➜⇒>]*?)\s*(?:→|➔|➜|⇒|->)\s*([^\n→➔➜⇒>]*[가-힣A-Za-z][^\n→➔➜⇒>]*)"#).first,
-              let from = sides[1], let to = sides[2] else { return nil }
-        return (findMerchant(from, accountNames), findMerchant(to, accountNames))
+        // 정규식 하나로 찾으면 긴 글에서 몇 초씩 걸려서, 화살표로 나눈 뒤 양쪽을 본다.
+        let marked = text.replacingOccurrences(of: #"\s*(?:→|➔|➜|⇒|->)\s*"#, with: "→", options: .regularExpression)
+        for line in marked.components(separatedBy: "\n") {
+            let parts = line.components(separatedBy: "→")
+            for (left, right) in zip(parts, parts.dropFirst()) {
+                let from = left.components(separatedBy: ">").last ?? "", to = right.components(separatedBy: ">")[0]
+                if matches(from, "[가-힣A-Za-z]"), matches(to, "[가-힣A-Za-z]") {
+                    return (findMerchant(from, accountNames), findMerchant(to, accountNames))
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: 말뜻
