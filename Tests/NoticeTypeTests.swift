@@ -55,6 +55,36 @@ final class NoticeTypeTests: XCTestCase {
         }
     }
 
+    /// 줄 나누기, 말끝, 순서가 다른 알림. 앞의 표와 겹치지 않는 모양만 모았다.
+    func testMoreWordings() {
+        let cases: [(String, Int, EntryType, String)] = [
+            ("5,500원 결제\n동네서점", 5_500, .payment, "동네서점"),
+            ("결제 완료 5,500원\n동네서점 | 한빛카드", 5_500, .payment, "동네서점"),
+            ("동네서점에서 총 5,500원을 결제했습니다.", 5_500, .payment, "동네서점"),
+            ("₩5,500 결제됨 · 동네서점", 5_500, .payment, "동네서점"),
+            ("한빛카드 정기결제 9,900원 승인 별빛음악", 9_900, .payment, "별빛음악"),
+            ("5,500원을 썼어요\n동네서점", 5_500, .payment, "동네서점"),
+            ("출금 5,500원\n동네서점\n잔액 90,000원", 5_500, .withdrawal, "동네서점"),
+            ("5,500원이 출금되었습니다. (홍길동)", 5_500, .withdrawal, "홍길동"),
+            ("홍길동님께 5,500원 송금했습니다", 5_500, .sent, "홍길동"),
+            ("5,500원 이체했어요 홍길동", 5_500, .sent, "홍길동"),
+            ("통신요금 55,000원 자동납부 완료", 55_000, .autopay, "통신요금"),
+            ("홍길동에게 5,500원을 받았어요", 5_500, .received, "홍길동"),
+            ("5,500원이 입금되었습니다\n홍길동", 5_500, .deposit, "홍길동"),
+            ("급여 2,500,000원이 들어왔어요", 2_500_000, .deposit, "급여"),
+            ("입금 250만원 회사", 2_500_000, .deposit, "회사"),
+            ("동네서점 결제가 취소됐어요 5,500원", 5_500, .cancel, "동네서점"),
+            ("[취소] 동네서점 5,500원", 5_500, .cancel, "동네서점"),
+            ("동네서점에서 5,500원이 환불되었어요", 5_500, .refund, "동네서점"),
+        ]
+        for (text, amount, type, merchant) in cases {
+            let parsed = PaymentParser.parse(text, accountNames: ["한빛", "다라뱅크"])
+            XCTAssertEqual(parsed.type, type, text)
+            XCTAssertEqual(parsed.amount, amount, text)
+            XCTAssertEqual(parsed.merchant, merchant, text)
+        }
+    }
+
     func testCardBillIsItsOwnType() {
         for text in ["다라뱅크\n예시카드 출금 320,000원", "다라뱅크\n카드대금 320,000원 출금"] {
             let parsed = PaymentParser.parse(text, accountNames: ["다라뱅크"])
