@@ -52,7 +52,7 @@ jobs:
       - name: 테스트 이름 확인
         # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
-          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testBulk BudgetUITests/BudgetUITests/testPopups BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
+          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testBulk BudgetUITests/BudgetUITests/testPopups BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow BudgetUITests/ExploreShortcuts/testExplore"
           SCENES=$(grep -oE "func test[0-9]+[A-Za-z]+" UITests/VideoScenes.swift | sed "s|func |BudgetUITests/VideoScenes/|" | tr "\n" " ")
           jq -e --arg known "$KNOWN $SCENES" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
@@ -176,6 +176,25 @@ jobs:
           name: screens
           path: build/out/screens
           retention-days: 7
+      - name: 테스트 - 단축어 조사
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'ExploreShortcuts') }}
+        timeout-minutes: 30
+        run: |
+          mkdir -p build/out/explore
+          D=$(xcrun simctl getenv "$SIM" HOME); echo "$D"
+          bash run-test.sh explore 1200 BudgetUITests/ExploreShortcuts/testExplore || true
+          cd build/out/explore
+          (cd "$D"; find . \( -ipath "*shortcut*" -o -ipath "*toolkit*" \) \( -name "*.sqlite*" -o -name "*.db*" \)) | tee dbs.txt | head -40
+          mkdir -p db; while read -r f; do cp "$D/$f" "db/$(echo "$f" | tr '/ ' '__' | tail -c 120)"; done < dbs.txt || true
+          for f in db/*; do case "$f" in *-wal|*-shm) ;; *) echo "== $f"; sqlite3 "$f" .tables 2>&1 | head -30;; esac; done
+          printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>WFWorkflowActions</key><array/><key>WFWorkflowClientVersion</key><string>900</string><key>WFWorkflowMinimumClientVersion</key><integer>900</integer></dict></plist>' > a.shortcut
+          for m in anyone people-who-know-me; do echo "sign $m"; perl -e 'alarm shift; exec @ARGV' 40 shortcuts sign --mode $m --input a.shortcut --output b-$m.shortcut 2>&1 | tail -3 || true; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'ExploreShortcuts') }}
+        with:
+          name: explore
+          path: build/out/explore
+          retention-days: 3
       # 소개 겸 검사 영상. 테스트가 부탁할 때마다 화면을 장면별로 녹화한다.
       - name: 영상 - 장면 녹화
         if: ${{ !cancelled() && env.READY && contains(inputs.suites, 'BudgetUITests/VideoScenes/') }}
