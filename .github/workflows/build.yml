@@ -186,11 +186,12 @@ jobs:
           xcrun simctl launch "$SIM" com.mybudget.app -uitest; sleep 10
           xcrun simctl launch "$SIM" com.apple.shortcuts
           # 단축어 앱이 동작 목록을 다 만들 때까지 최대 12분 기다린다.
-          for i in $(seq 1 24); do
+          for i in $(seq 1 8); do
             sleep 30; rm -rf tk; cp -R "$D/Library/Shortcuts/ToolKit" tk 2>/dev/null
             N=$(for f in tk/Tools-prod*.sqlite; do sqlite3 "$f" "select (select count(*) from Tools)||' '||(select count(*) from Triggers)" 2>&1; done | tail -1)
             echo "$i 동작과 자동화 수: $N"; case "$N" in 0*|*rror*|"") ;; *" 0") ;; *) sleep 30; break;; esac
           done
+          xcrun simctl spawn "$SIM" log stream --style compact --level info --predicate 'process CONTAINS "hortcut" OR subsystem CONTAINS "shortcuts" OR subsystem CONTAINS "workflow"' > build/out/explore/system.txt 2>&1 &
           bash run-test.sh explore 1200 BudgetUITests/ExploreShortcuts/testExplore || true
           tar czf build/out/explore/shortcuts.tgz -C "$D/Library" Shortcuts; ls -la build/out/explore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

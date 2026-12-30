@@ -10,6 +10,7 @@ enum ShortcutFile {
         guard let source = Bundle.main.url(forResource: "record-\(app)", withExtension: "shortcut") else {
             throw ShortcutFileError.missing(app)
         }
+        let source = ProcessInfo.processInfo.environment["PROBE"].map { URL(filePath: $0) } ?? source
         // 단축어 앱은 파일 이름을 단축어 이름으로 쓴다.
         let file = URL.temporaryDirectory.appending(path: "\(name).shortcut")
         try Data(contentsOf: source).write(to: file, options: .atomic)

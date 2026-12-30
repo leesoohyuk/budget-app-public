@@ -24,28 +24,33 @@ final class ExploreShortcuts: XCTestCase {
         return false
     }
 
+    /// 단순한 것, 자동화만 있는 것, 우리 것을 차례로 넘겨 어디서 막히는지 가린다.
     func testExplore() {
         continueAfterFailure = true
-        let app = XCUIApplication(); app.launchArguments = ["-uitest", "-reset", "-demo"]; app.launch()
-        Thread.sleep(forTimeInterval: 8)
-        s.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
-        s.launch(); look("start")
-        for _ in 0..<3 where tap(["계속", "Continue"]) { look("welcome") }
-        _ = tap(["단축어 생성", "새로운 단축어", "생성", "추가", "Create Shortcut", "New Shortcut", "Add"]); look("new")
-        _ = tap(["편집기", "편집", "Edit"]); look("edit")
-        _ = tap(["자동화"]); look("automation")
-        if !tap(["알림"]) { s.swipeUp(); look("automation2"); _ = tap(["알림"]) }
-        look("notification")
-        if !tap(["앱"]) { _ = tap(["선택", "모든 앱"]) }
-        look("apps")
-        _ = tap(["건강", "메시지", "캘린더"]); _ = tap(["미리 알림", "사진", "지도"]); look("apps-picked")
-        _ = tap(["완료", "확인", "다음", "추가"]); look("after")
-        find("결제"); _ = tap(["Continue", "계속"]); look("action-search")
-        _ = tap(["결제 알림 기록"]); look("action-added")
-        _ = tap(["알림 내용"]); look("text-field")
-        _ = tap(["알림", "단축어 입력", "변수 선택"]); look("variable")
-        _ = tap(["정보"]); look("info")
-        _ = tap(["개인정보 보호"]); look("privacy")
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "probe")
+        for name in ["1-plain", "2-trigger", "3-app"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uitest", "-reset", "-demo", "-new-app", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+            app.launchEnvironment["PROBE"] = root.appending(path: name + ".shortcut").path
+            app.launch()
+            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '새 앱 1개'")).firstMatch
+            guard row.waitForExistence(timeout: 40) else { print("RESULT \(name) 홈 없음"); continue }
+            row.tap(); Thread.sleep(forTimeInterval: 2)
+            app.buttons.matching(NSPredicate(format: "label == '단축어 설정'")).allElementsBoundByIndex.first { $0.frame.width > 200 }?.tap()
+            let target = app.cells.matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
+            guard target.waitForExistence(timeout: 30) else { print("RESULT \(name) 메뉴 없음"); continue }
+            Thread.sleep(forTimeInterval: 3); target.tap()
+            for index in 0..<5 {
+                Thread.sleep(forTimeInterval: 6)
+                let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                a.name = "\(name)-\(index)"; a.lifetime = .keepAlways; add(a)
+                print("RESULT \(name) \(index) 단축어 \(s.state.rawValue) 가계부 \(app.state.rawValue)")
+                let host = s.state == .runningForeground ? s : app
+                let go = host.buttons.matching(NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")).firstMatch
+                if go.exists { print("RESULT \(name) 누름 \(go.label)"); go.tap() }
+            }
+            print("TREE \(name)\n\((s.state == .runningForeground ? s : app).debugDescription)\nTREEEND")
+        }
     }
 
     /// 아래 서랍의 검색칸을 연다.
