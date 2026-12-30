@@ -154,26 +154,38 @@ final class VideoScenes: XCTestCase {
         check("remaining", expected, "남은 돈")
     }
 
-    /// 확인함의 붙여넣기 칸에 알림 글을 넣는다. 실제 알림이 왔을 때와 같은 코드로 처리된다.
+    /// 앱을 켜 둔 채로 알림이 온 것처럼 기록한다. 단축어가 부르는 것과 같은 코드로 처리된다.
     private func notice(_ text: String, expect status: String) {
-        if !app.buttons["알림 글 붙여넣기"].exists { tab("확인함") }
-        press("알림 글 붙여넣기")
+        let answer = folder.appendingPathComponent("notice.done")
+        try? FileManager.default.removeItem(at: answer)
         log("notice", text)
-        let field = app.descendants(matching: .any)["notice"]
-        XCTAssertTrue(field.waitForExistence(timeout: 60))
-        field.tap()
-        type(text, into: field)
-        press(app.buttons["recordNotice"], "기록")
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 60), "결과 창 없음")
-        let words = alert.staticTexts.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
-        log("result", words.joined(separator: " · "))
-        if !words.joined().contains(status) { different.append("\(number) ‘\(text)’ 기대 \(status) 실제 \(words)") }
-        Thread.sleep(forTimeInterval: 3)
-        press(alert.buttons["확인"], "확인")
-        // 기록하지 않은 알림은 고쳐 넣을 수 있게 입력창이 남는다.
-        if status == "기록 안 함" { press("닫기") }
-        for _ in 0..<40 where field.exists { Thread.sleep(forTimeInterval: 0.25) }
+        Thread.sleep(forTimeInterval: 1.5)
+        try? Data(text.utf8).write(to: folder.appendingPathComponent("notice.txt"), options: .atomic)
+        var note = ""
+        for _ in 0..<240 {
+            Thread.sleep(forTimeInterval: 0.25)
+            note = (try? String(contentsOf: answer, encoding: .utf8)) ?? ""
+            if !note.isEmpty { break }
+        }
+        log("result", note.isEmpty ? "답 없음" : note)
+        if !note.contains(status) { different.append("\(number) ‘\(text)’ 기대 \(status) 실제 \(note)") }
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
+    /// 금액 칸에 있던 값을 지우고 새로 넣는다.
+    private func replace(_ text: String, in id: String) { write(text, in: id, clear: true) }
+
+    /// 날짜에 따라 달라지는 금액은, 쓰기 전 값에서 쓴 만큼 줄었는지 본다.
+    private func amount(_ id: String) -> Int {
+        let element = app.staticTexts[id]
+        _ = element.waitForExistence(timeout: 60)
+        let digits = Int(element.label.filter(\.isNumber)) ?? 0
+        return element.label.contains("초과") ? -digits : digits
+    }
+
+    private func left(_ value: Int) -> String {
+        let text = abs(value).formatted(.number.locale(Locale(identifier: "ko_KR")))
+        return value < 0 ? "\(text)원 초과" : "\(text)원 남음"
     }
 
     private func goHome() {
@@ -195,7 +207,7 @@ final class VideoScenes: XCTestCase {
         app.launch()
         _ = app.staticTexts["remaining"].waitForExistence(timeout: 60)
         app.terminate()
-        scene("01", "아이콘을 눌러 처음 열기", [])
+        scene("01", "처음 열고 계획 세우기", [])
         goHome()
         let icon = home.icons["가계부"].firstMatch
         for _ in 0..<4 where !icon.isHittable { home.swipeLeft() }
@@ -203,54 +215,114 @@ final class VideoScenes: XCTestCase {
         press(icon, "가계부 아이콘")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         check("remaining", "0원", "남은 돈")
-        say("빈 화면입니다. 무엇부터 해야 할지 알 수 있는지 봐 주세요.", 4)
-        tab("내역"); tab("확인함"); tab("설정"); tab("계획")
-        say("계획에서 수입과 고정 지출을 넣습니다.")
+        tab("계획")
+        say("수입, 고정 지출, 떼어 둘 돈을 넣습니다.")
         press("수입 추가")
         write("월급", in: "planName"); write("1500000", in: "planAmount")
         press(app.buttons["savePlan"], "저장")
         press("고정 지출 추가")
         write("월세", in: "planName"); write("400000", in: "planAmount")
         press(app.buttons["savePlan"], "저장")
-        press(app.buttons["goals"], "저축과 하루 예산")
-        write("200000", in: "먼저 떼어 둘 저축"); write("30000", in: "하루 예산")
+        press(app.buttons["goals"], "떼어 둘 돈과 한도")
+        write("200000", in: "떼어 둘 돈")
+        say("떼어 둘 돈만 정하면 하루와 1주일에 쓸 돈이 저절로 나옵니다. 한도는 비워 둡니다.", 5)
         press("저장")
-        say("1,500,000 - 월세 400,000 - 저축 200,000 = 900,000원이 되어야 합니다.")
         remaining("900,000원")
-        check("dailyLeft", "오늘 30,000원 남음", "하루 예산")
+        say("이번 달이 며칠 안 남은 날에 찍어서 하루에 쓸 돈이 크게 나옵니다.", 4)
+        let today = amount("dailyLeft"), week = amount("weeklyLeft")
         press(app.buttons["addEntry"], "거래 추가")
-        say("직접 적기: 넣어야 할 칸이 많지 않은지 봐 주세요.")
+        say("직접 적기입니다. 고정 지출 칸을 없앴습니다.", 3)
         write("12000", in: "amount"); write("김밥집", in: "merchant")
+        app.swipeUp(velocity: .slow)
+        say("가게 이름을 보고 분류를 ‘식비’로 골라 줍니다. 눌러서 바꿀 수 있습니다.", 4)
         press(app.buttons["save"], "저장")
         remaining("888,000원")
-        check("dailyLeft", "오늘 18,000원 남음", "하루 예산")
+        check("dailyLeft", left(today - 12_000), "오늘")
+        check("weeklyLeft", left(week - 12_000), "이번 주")
     }
 
-    func test02Island() {
-        scene("02", "결제 알림이 오면 저절로 기록", feed: ["한빛\n동네카페에서 5,500원 결제했어요", "한빛\n편의점에서 2,300원 결제했어요"])
+    func test02Allowance() {
+        scene("02", "하루·1주일에 쓸 돈 자동 계산")
+        remaining("500,000원")
+        say("남은 돈 500,000원을 남은 10일로 나누면 하루 50,000원입니다.", 4)
+        check("dailyLeft", "50,000원 남음", "오늘")
+        tab("계획"); press(app.buttons["goals"], "떼어 둘 돈과 한도")
+        say("떼어 둘 돈을 200,000원에서 300,000원으로 늘립니다.")
+        replace("300000", in: "떼어 둘 돈")
+        say("저장하기 전에 바뀔 금액을 미리 보여 줍니다.", 4)
+        press("저장")
+        remaining("400,000원")
+        check("dailyLeft", "40,000원 남음", "오늘")
+        tab("계획"); press(app.buttons["goals"], "떼어 둘 돈과 한도")
+        say("더 아끼려고 하루 한도를 30,000원으로 정합니다.")
+        write("30000", in: "하루 한도")
+        press("저장")
+        remaining("400,000원")
+        check("dailyLeft", "30,000원 남음", "오늘")
+        tab("계획"); press(app.buttons["goals"], "떼어 둘 돈과 한도")
+        say("하루 한도를 지우고(0원 = 제한 없음) 1주일 한도를 70,000원으로 정합니다.")
+        replace("0", in: "하루 한도"); write("70000", in: "1주일 한도")
+        press("저장")
+        remaining("400,000원")
+        check("weeklyLeft", "70,000원 남음", "이번 주")
+        say("하루에 쓸 돈도 이번 주 한도에 맞춰 줄어듭니다.", 4)
+    }
+
+    func test03Island() {
+        scene("03", "결제 알림이 오면 저절로 기록하고 분류", feed: ["한빛\n동네카페에서 5,500원 결제했어요", "한빛\n편의점에서 2,300원 결제했어요"])
         remaining("500,000원")
         say("앱을 닫아 둔 채로 ‘동네카페 5,500원 결제’ 알림이 옵니다.")
         island("아일랜드의 돼지 저금통에서 동전이 나갑니다.")
         app.activate()
         remaining("494,500원")
+        check("dailyLeft", "44,500원 남음", "오늘")
         island("이어서 ‘편의점 2,300원 결제’ 알림이 옵니다.")
         app.activate()
         remaining("492,200원")
         tab("내역")
-        say("두 거래가 저절로 적혔습니다. 분류는 미분류로 남습니다.", 4)
+        say("동네카페는 ‘카페·간식’, 편의점은 ‘식비’로 저절로 나뉘었습니다.", 5)
     }
 
-    func test03Ignored() {
-        scene("03", "결제가 아닌 알림")
-        say("광고, 한도 변경, 송금 요청을 차례로 넣습니다. 하나도 기록되면 안 됩니다.")
+    func test04Types() {
+        scene("04", "송금, 입금, 인출, 자동이체 구별")
+        remaining("500,000원")
+        notice("한빛\n홍길동님에게 30,000원을 보냈어요", expect: "송금")
+        remaining("470,000원")
+        notice("한빛\nATM 출금 20,000원", expect: "현금 인출")
+        remaining("450,000원")
+        notice("한빛\n홍길동님이 10,000원을 보냈어요", expect: "받은 송금")
+        remaining("460,000원")
+        notice("한빛\n이자 1,200원 입금", expect: "이자")
+        notice("한빛\n자동이체 출금 35,000원 도시가스", expect: "자동이체")
+        remaining("426,200원")
+        tab("내역")
+        say("거래마다 종류가 딱지로 붙습니다. 색과 이름만 보고 구별되는지 봐 주세요.", 6)
+        pressRow("도시가스")
+        say("종류를 잘못 읽었으면 여기에서 바꿉니다.", 3)
+        press("취소")
+        press(app.buttons["골라 보기"].firstMatch, "골라 보기")
+        say("분류나 종류 하나만 골라 볼 수 있습니다.", 4)
+        press(app.buttons["식비"].firstMatch, "식비")
+        say("식비만 보입니다.", 4)
+        press("모두 보기")
+    }
+
+    func test05Ignored() {
+        scene("05", "결제가 아닌 알림")
+        say("돈이 움직이지 않은 알림을 차례로 보냅니다. 하나도 기록되면 안 됩니다.")
         notice("(광고) 한빛 5,000원 할인 쿠폰이 도착했어요", expect: "기록 안 함")
         notice("한빛 카드 한도가 3,000,000원으로 변경됐어요", expect: "기록 안 함")
         notice("한빛 30,000원 송금 요청이 왔어요", expect: "기록 안 함")
+        notice("한빛 잔액 부족으로 9,900원 결제에 실패했어요", expect: "기록 안 함")
         remaining("500,000원")
+        say("이번에는 진짜 결제 뒤에 광고가 붙은 알림입니다.")
+        notice("한빛 동네서점 12,000원 결제 완료! 다음에 결제하면 3,000원 할인", expect: "기록함")
+        remaining("488,000원")
     }
 
-    func test04Duplicate() {
-        scene("04", "같은 결제를 두 앱이 알릴 때")
+    func test06Duplicate() {
+        scene("06", "같은 결제를 두 앱이 알릴 때")
+        remaining("500,000원")
         notice("한빛 동네카페에서 5,500원 결제했어요", expect: "기록함")
         notice("예시카드 동네카페 5,500원 승인", expect: "같은 결제")
         remaining("494,500원")
@@ -261,36 +333,106 @@ final class VideoScenes: XCTestCase {
         remaining("494,500원")
     }
 
-    func test05Refund() {
-        scene("05", "결제 취소와 부분 취소")
+    func test07Refund() {
+        scene("07", "결제 취소와 부분 취소")
+        remaining("500,000원")
         notice("한빛 서점에서 20,000원 결제했어요", expect: "기록함")
         remaining("480,000원")
         notice("한빛 서점 20,000원 결제취소", expect: "되돌림")
         remaining("500,000원")
-        say("이번에는 30,000원 중 10,000원만 취소합니다.")
+        say("이번에는 30,000원 중 10,000원만 취소합니다. 이제 저절로 처리합니다.")
         notice("한빛 신발가게에서 30,000원 결제했어요", expect: "기록함")
-        notice("한빛 신발가게 10,000원 부분취소", expect: "원래 결제를 찾지 못함")
-        remaining("470,000원")
-        tab("확인함"); pressRow("원래 결제를")
-        say("금액이 달라 원래 결제를 못 찾습니다. 직접 골라야 합니다.", 4)
-        press("환불로 기록할게요")
+        notice("한빛 신발가게 10,000원 부분취소", expect: "일부만 되돌림")
         remaining("480,000원")
+        tab("내역")
+        say("‘결제’와 ‘결제 취소’가 따로 보입니다.", 5)
     }
 
-    func test06Unread() {
-        scene("06", "읽지 못한 알림 직접 고치기")
+    func test08Unread() {
+        scene("08", "읽지 못한 알림 직접 고치기")
+        remaining("500,000원")
         notice("다라뱅크 해외결제 USD 12.00 승인", expect: "확인")
         remaining("500,000원")
         tab("확인함"); pressRow("읽지 못한")
         say("달러라서 원화 금액을 모릅니다.")
         press("직접 고쳐서 기록")
-        write("17000", in: "amount")
+        write("17000", in: "amount"); write("해외쇼핑몰", in: "merchant")
         press(app.buttons["save"], "저장")
         remaining("483,000원")
     }
 
-    func test07Voucher() {
-        scene("07", "충전식 상품권")
+    func test09Category() {
+        scene("09", "분류를 가르치기")
+        remaining("500,000원")
+        notice("한빛 별빛상회에서 8,000원 결제했어요", expect: "기록함")
+        tab("내역")
+        say("이름만으로 알 수 없는 가게는 ‘미분류’로 둡니다.")
+        pressRow("별빛상회")
+        press(app.buttons["쇼핑"].firstMatch, "쇼핑")
+        press(app.buttons["save"], "저장")
+        say("한 번 고르면 다음부터 기억합니다. 이번에는 다른 지점에서 결제합니다.")
+        notice("한빛 별빛상회 역삼점에서 9,000원 결제했어요", expect: "쇼핑")
+        remaining("483,000원")
+        tab("계획"); pressRow("식비")
+        say("분류에 단어를 적어 둘 수도 있습니다. ‘돌담’이 들어가면 식비로 넣습니다.")
+        write("돌담", in: "categoryWords")
+        press("저장")
+        notice("한빛 돌담에서 6,000원 결제했어요", expect: "식비")
+        remaining("477,000원")
+        app.swipeUp(velocity: .slow)
+        say("홈의 분류별 금액에 바로 들어갑니다.", 4)
+    }
+
+    func test10Bulk() {
+        scene("10", "여러 거래를 골라 한꺼번에 고치기")
+        remaining("500,000원")
+        tab("내역"); press("선택")
+        pressRow("마트"); pressRow("영화관")
+        say("자동이든 직접 적은 것이든 원하는 만큼 고릅니다.")
+        press("모두 선택")
+        say("보이는 거래를 모두 고를 수도 있습니다. 아래에서 무엇을 바꿀지 정합니다.", 4)
+        press(app.buttons["분류"].firstMatch, "분류")
+        press(app.buttons["쇼핑"].firstMatch, "쇼핑")
+        press("바꾸기")
+        let done = app.alerts.buttons["확인"]
+        XCTAssertTrue(done.waitForExistence(timeout: 60))
+        say("입금과 이동에는 분류가 없어서 그대로 두었다고 알려 줍니다.", 4)
+        press(done, "확인")
+        say("나머지는 모두 ‘쇼핑’이 되었습니다.", 4)
+        press("선택"); pressRow("교통카드"); pressRow("마트")
+        press(app.buttons["종류"].firstMatch, "종류")
+        say("종류, 통장, 합계에 넣을지도 한꺼번에 바꿉니다.", 4)
+        press(app.buttons["내 통장 이동"].firstMatch, "내 통장 이동")
+        remaining("750,000원")
+        say("두 거래(180,000원과 70,000원)를 이동으로 바꿔서 쓴 돈에서 빠졌습니다.", 4)
+        tab("내역"); press("선택"); press("모두 선택")
+        press(app.buttons["지우기"].firstMatch, "지우기")
+        say("지우기 전에는 한 번 더 묻습니다.", 3)
+        press(app.buttons["8개 지우기"].firstMatch, "8개 지우기")
+        remaining("800,000원")
+    }
+
+    func test11Mistake() {
+        scene("11", "잘못 적은 거래 고치고 지우기")
+        press(app.buttons["addEntry"], "거래 추가")
+        write("50000", in: "amount"); write("분식집", in: "merchant")
+        press(app.buttons["save"], "저장")
+        say("5,000원을 50,000원으로 잘못 적었습니다.")
+        remaining("450,000원")
+        tab("내역"); pressRow("분식집")
+        replace("5000", in: "amount")
+        press(app.buttons["save"], "저장")
+        remaining("495,000원")
+        tab("내역"); pressRow("분식집")
+        press("거래 지우기")
+        say("지우기 전에 한 번 더 묻습니다.")
+        press("지우기")
+        remaining("500,000원")
+    }
+
+    func test12Voucher() {
+        scene("12", "충전식 상품권")
+        remaining("500,000원")
         say("10% 할인받아 100,000원을 충전합니다. 아직 쓴 돈이 아닙니다.")
         notice("푸른장터 100,000원 충전 완료", expect: "충전")
         remaining("500,000원")
@@ -303,51 +445,31 @@ final class VideoScenes: XCTestCase {
         remaining("482,000원")
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "푸른장터", "80,000원")).firstMatch
-        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
         log("check", "상품권 잔액", "80,000원", row.exists ? "80,000원" : "안 보임")
-        if !row.exists { different.append("07 상품권 잔액 80,000원 안 보임") }
+        if !row.exists { different.append("12 상품권 잔액 80,000원 안 보임") }
         say("상품권 잔액은 100,000 - 20,000 = 80,000원입니다.", 4)
     }
 
-    func test08Over() {
-        scene("08", "쓸 수 있는 돈을 넘겼을 때", feed: ["한빛\n가전매장에서 530,000원 결제했어요"])
+    func test13Over() {
+        scene("13", "쓸 수 있는 돈을 넘겼을 때", feed: ["한빛\n가전매장에서 530,000원 결제했어요"])
         remaining("500,000원")
         say("남은 돈보다 큰 530,000원 결제 알림이 옵니다.")
         island("돼지 표정과 금액만 보고 넘긴 것을 알 수 있는지 봐 주세요.")
         app.activate()
         remaining("-30,000원")
+        check("dailyLeft", "480,000원 초과", "오늘")
         say("넘긴 뒤의 홈 화면입니다. 충분히 눈에 띄는지 봐 주세요.", 4)
     }
 
-    func test09Mistake() {
-        scene("09", "잘못 적은 거래 고치고 지우기")
-        press(app.buttons["addEntry"], "거래 추가")
-        write("50000", in: "amount"); write("분식집", in: "merchant")
-        press(app.buttons["save"], "저장")
-        say("5,000원을 50,000원으로 잘못 적었습니다.")
-        remaining("450,000원")
-        tab("내역"); pressRow("분식집")
-        write("5000", in: "amount", clear: true)
-        press(app.buttons["save"], "저장")
-        remaining("495,000원")
-        tab("내역"); pressRow("분식집")
-        press("거래 지우기")
-        say("지우기 전에 한 번 더 묻습니다.")
-        press("지우기")
-        remaining("500,000원")
-    }
-
-    func test10Manage() {
-        scene("10", "찾기, 분류별 예산, 예외 규칙")
+    func test14Manage() {
+        scene("14", "찾기와 예외 규칙")
         tab("내역")
         let search = app.searchFields.firstMatch
         for _ in 0..<2 where !search.exists { app.swipeDown() }
         press(search, "찾기")
         type("영화관\n", into: search)
         say("가게 이름으로 찾습니다.", 3)
-        tab("계획"); pressRow("식비")
-        say("분류마다 쓸 수 있는 돈을 비율이나 금액으로 정합니다.", 4)
-        press("취소")
         tab("설정"); press("예외 규칙"); press("규칙 추가")
         write("모임", in: "상대방이나 단어 (비워도 됨)")
         press("저장")
@@ -356,8 +478,8 @@ final class VideoScenes: XCTestCase {
         remaining("500,000원")
     }
 
-    func test11Safety() {
-        scene("11", "백업, 앱 잠금, 만료 안내")
+    func test15Safety() {
+        scene("15", "백업, 앱 잠금, 만료 안내")
         tab("설정"); press("백업 파일 만들기")
         // 파일 화면은 다른 프로그램이 그려서, 뜨는 동안 물어보면 답이 없다. 넉넉히 기다리기만 한다.
         Thread.sleep(forTimeInterval: 90)
@@ -373,8 +495,8 @@ final class VideoScenes: XCTestCase {
         say("앱마다 한 번씩 해야 합니다.", 4)
     }
 
-    func test12Reminder() {
-        scene("12", "만료 알림 켜기", ["-reset", "-demo", "-expiring"])
+    func test16Reminder() {
+        scene("16", "만료 알림 켜기", ["-reset", "-demo", "-expiring"])
         tab("설정"); app.swipeUp()
         press("만료 알림 켜기")
         let alert = home.alerts.firstMatch
@@ -390,7 +512,7 @@ final class VideoScenes: XCTestCase {
             return
         }
         log("check", "다음 알림", "시각이 나옴", "안 나옴")
-        different.append("12 다음 알림 안 나옴")
+        different.append("16 다음 알림 안 나옴")
         say("가상 아이폰이 예약을 받아 주지 않았습니다. 앱을 껐다 켜 봅니다.", 4)
         launch(["-demo", "-expiring"])
         tab("설정"); app.swipeUp()

@@ -57,7 +57,7 @@ enum PaymentParser {
         let ignored = ParsedPayment(amount: nil, kind: .ignored)
 
         if matches(all, #"\(광고\)|\[광고\]|실패|거절|거부|한도 ?초과|잔액 ?부족"#)
-            || matches(all, #"(결제|승인|출금|이체|송금|입금|납부)[^\n]{0,6}(않았|못했|못 했|안 ?됐|안 ?되었)"#) { return ignored }
+            || matches(all, #"(결제|승인|출금|이체|송금|입금|납부)[^\n]{0,10}(않았|못했|못 했|안 ?됐|안 ?되었)"#) { return ignored }
 
         // 인증번호 알림에도 "결제"나 "이체"가 들어 있을 수 있다. 어떤 경우에도 기록하지 않는다.
         if matches(all, "인증 ?번호|인증 ?코드|본인 ?확인|보안 ?코드|비밀번호|OTP") { return ignored }
@@ -94,6 +94,9 @@ enum PaymentParser {
             out = !into && matches(text, #"(^|\s)[-−–] ?[0-9][0-9,]* ?원"#)
         }
         guard !amounts.isEmpty || out || into || back || charge else { return ignored }
+
+        // "출금 가능 금액 50,000원"처럼 얼마 남았는지만 알리는 글.
+        if isHelp(text), !moved(text) { return ignored }
 
         func unsure() -> ParsedPayment { ParsedPayment(amount: amounts.first, kind: .unknown, merchant: merchant) }
         // 아직 돈이 움직이지 않은 안내. 이미 끝났다는 말이 함께 있으면 확인함으로 보낸다.
@@ -235,7 +238,7 @@ enum PaymentParser {
 
     /// 알림 끝에 붙는 문의나 취소 방법 안내.
     private static func isHelp(_ text: String) -> Bool {
-        matches(text, #"취소(하려면|하시려면|를 원|는 )|문의|고객센터|본인이 아니|본인 거래가 아니"#)
+        matches(text, #"취소(하려면|하시려면|를 원|는 )|문의|고객센터|본인이 아니|본인 거래가 아니|(출금|이체|송금|결제|사용|이용) ?가능 ?(금액|액|한도)"#)
     }
 
     /// 한도나 정기결제 설정이 바뀌었다는 글.
@@ -307,7 +310,7 @@ enum PaymentParser {
                                   "보냈", "보냄", "받았", "받음", "들어왔", "나갔", "빠져나갔", "사용", "잔액", "잔여", "누적", "한도", "일시불", "할부",
                                   "충전", "적립", "할인", "예정", "인출", "납부", "구매", "해외결제", "해외승인", "알려드", "안내", "감사", "부분취소", "일부취소"]
     private static let fillers: Set<String> = [
-        "완료", "완료!", "알림", "총", "체크", "신용", "금액", "이용", "이용금액", "계좌", "내", "내통장", "남은", "Web발신", "국외발신", "돈", "님", "포인트",
+        "완료", "완료!", "알림", "정가", "원가", "총", "체크", "신용", "금액", "이용", "이용금액", "계좌", "내", "내통장", "남은", "Web발신", "국외발신", "돈", "님", "포인트",
         "Apple", "Pay", "상품권", "회원", "고객", "회원님", "고객님", "해외", "국내", "ATM", "현금", "USD", "JPY", "EUR", "CNY", "거래", "내역", "부분", "일부", "썼어요", "캐시백",
         "됐어요", "됐습니다", "되었습니다", "했어요", "했습니다", "정상", "처리"]
 

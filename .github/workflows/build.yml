@@ -5,7 +5,7 @@ on:
     inputs:
       suites:
         description: 돌릴 테스트 묶음(JSON 목록)
-        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testLateLock", "BudgetUITests/BudgetUITests/testWeeklyExpiry", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
+        default: '["BudgetTests", "BudgetUITests/BudgetUITests/testLateLock", "BudgetUITests/BudgetUITests/testWeeklyExpiry", "BudgetUITests/BudgetUITests/testIsland", "BudgetUITests/BudgetUITests/testDemoScreens", "BudgetUITests/BudgetUITests/testInbox", "BudgetUITests/BudgetUITests/testBulk", "BudgetUITests/BudgetUITests/testVoucher", "BudgetUITests/BudgetUITests/testFirstUseFlow"]'
       ipa:
         description: 아이폰 설치 파일도 만들기
         type: boolean
@@ -52,7 +52,7 @@ jobs:
       - name: 테스트 이름 확인
         # 아래 단계에 없는 이름은 아무것도 돌리지 않고 통과한 것처럼 보일 수 있어 막는다.
         run: |
-          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
+          KNOWN="BudgetTests BudgetUITests/BudgetUITests/testLateLock BudgetUITests/BudgetUITests/testWeeklyExpiry BudgetUITests/BudgetUITests/testIsland BudgetUITests/BudgetUITests/testDemoScreens BudgetUITests/BudgetUITests/testInbox BudgetUITests/BudgetUITests/testBulk BudgetUITests/BudgetUITests/testVoucher BudgetUITests/BudgetUITests/testFirstUseFlow"
           SCENES=$(grep -oE "func test[0-9]+[A-Za-z]+" UITests/VideoScenes.swift | sed "s|func |BudgetUITests/VideoScenes/|" | tr "\n" " ")
           jq -e --arg known "$KNOWN $SCENES" 'type == "array" and length > 0 and (. - ($known | split(" "))) == []' <<< "$SUITES"
       - name: Xcode 프로젝트 만들기
