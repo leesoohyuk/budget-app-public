@@ -154,7 +154,7 @@ struct LedgerSettings: Codable, Equatable {
     /// 남은 돈으로 계산한 금액보다 더 줄이고 싶을 때의 한도. 0은 "한도 없음"이다.
     var dailyBudget = 0
     var weeklyBudget = 0
-    /// 쓰지 않고 떼어 둘 돈.
+    /// 쓰지 않고 저축할 돈.
     var savings = 0
     var lockEnabled = false
 }

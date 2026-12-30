@@ -33,7 +33,19 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("백업 파일 만들기", systemImage: "square.and.arrow.up") { startExport(.json) }
-                    Button("백업에서 복원", systemImage: "arrow.counterclockwise") { importing = true }
+                    Button("백업에서 복원", systemImage: "arrow.counterclockwise") { startImport() }
+                        .confirmationDialog("지금 기록을 백업으로 바꿀까요?", isPresented: Binding(
+                            get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible, presenting: pending) { raw in
+                            Button("바꾸기", role: .destructive) {
+                                do {
+                                    // 이미 앱을 열어 쓰는 중이므로, 백업에 잠금이 켜져 있어도 다시 묻지 않는다.
+                                    LockSession.shared.open(LockSession.shared.visit)
+                                    try store.restore(from: raw)
+                                    message = "복원했습니다. 거래 \(store.data.entries.count)개가 있습니다."
+                                } catch { message = "복원하지 못했습니다. 지금 기록은 그대로입니다. (\(error.localizedDescription))" }
+                            }
+                            Button("취소", role: .cancel) {}
+                        } message: { _ in Text("지금 있는 거래와 설정이 모두 백업 내용으로 바뀝니다.") }
                     Button("엑셀용 CSV 내보내기", systemImage: "tablecells") { startExport(.commaSeparatedText) }
                 } header: { Text("백업") } footer: {
                     Text("파일에는 모든 거래가 암호화되지 않은 채 들어 있습니다. 안전한 곳에 보관하세요.")
@@ -64,18 +76,6 @@ struct SettingsView: View {
                     pending = raw
                 } catch { message = "가계부 백업 파일로 읽을 수 없습니다. (\(error.localizedDescription))" }
             }
-            .alert("지금 기록을 백업으로 바꿀까요?", isPresented: Binding(
-                get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { raw in
-                Button("바꾸기", role: .destructive) {
-                    do {
-                        // 이미 앱을 열어 쓰는 중이므로, 백업에 잠금이 켜져 있어도 다시 묻지 않는다.
-                        LockSession.shared.open(LockSession.shared.visit)
-                        try store.restore(from: raw)
-                        message = "복원했습니다. 거래 \(store.data.entries.count)개가 있습니다."
-                    } catch { message = "복원하지 못했습니다. 지금 기록은 그대로입니다. (\(error.localizedDescription))" }
-                }
-                Button("취소", role: .cancel) {}
-            } message: { _ in Text("지금 있는 거래와 설정이 모두 백업 내용으로 바뀝니다.") }
             .alert("알림", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("확인", role: .cancel) {}
             } message: { Text(message ?? "") }
@@ -83,6 +83,17 @@ struct SettingsView: View {
     }
 
     private var fileDate: String { Date().formatted(.iso8601.year().month().day()) }
+
+    private func startImport() {
+#if DEBUG
+        // 화면 테스트는 파일 고르기를 건너뛰고 확인 창만 본다.
+        if ProcessInfo.processInfo.arguments.contains("-restore") {
+            pending = try? LedgerFile.encode(store.data)
+            return
+        }
+#endif
+        importing = true
+    }
 
     private func startExport(_ type: UTType) {
         do {
@@ -191,6 +202,9 @@ struct AccountEditor: View {
                 if !isNew {
                     Section {
                         Button("지우기", role: .destructive) { confirmDelete = true }
+                            .confirmationDialog("이 카드·통장을 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                Button("지우기", role: .destructive) { if store.update({ $0.removeAccount(account.id) }) { dismiss() } }
+                            } message: { Text("이 카드·통장의 예외 규칙도 지워지고, 거래는 남습니다.") }
                     }
                 }
             }
@@ -203,9 +217,6 @@ struct AccountEditor: View {
                         .disabled(account.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .confirmationDialog("이 카드·통장을 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("지우기", role: .destructive) { if store.update({ $0.removeAccount(account.id) }) { dismiss() } }
-            } message: { Text("이 카드·통장의 예외 규칙도 지워지고, 거래는 남습니다.") }
             .onAppear { actual = max(0, balance.face) }
         }
     }

@@ -1,7 +1,7 @@
 import XCTest
 @testable import Budget
 
-/// 떼어 둘 돈을 정하면 하루와 1주일에 쓸 돈이 저절로 계산되는지 본다.
+/// 저축을 정하면 하루와 1주일에 쓸 돈이 저절로 계산되는지 본다.
 final class AllowanceTests: XCTestCase {
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -13,7 +13,7 @@ final class AllowanceTests: XCTestCase {
         calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!
     }
 
-    /// 11월은 30일이다. 수입 90만, 떼어 둘 돈 30만이면 하루 2만 원.
+    /// 11월은 30일이다. 수입 90만, 저축 30만이면 하루 2만 원.
     private func data(_ spent: [(Int, Int)] = [], daily: Int = 0, weekly: Int = 0) -> LedgerData {
         var data = LedgerData.starter()
         data.incomes = [PlanItem(name: "용돈", amount: 900_000, day: 1, start: day(1, 1))]

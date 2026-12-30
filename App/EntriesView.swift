@@ -55,12 +55,6 @@ struct EntriesView: View {
                 BulkCategory(count: picked.count) { apply(.category($0), skipped: "입금과 이동에는 분류가 없어") }
             }
             .sheet(isPresented: $pickingType) { BulkType(count: picked.count) { apply(.type($0)) } }
-            .confirmationDialog("고른 거래 \(picked.count)개를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("\(picked.count)개 지우기", role: .destructive) {
-                    let ids = picked
-                    if store.update({ data in data.entries.removeAll { ids.contains($0.id) } }) { finish() }
-                }
-            } message: { Text("되돌릴 수 없습니다.") }
             .alert("알림", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("확인", role: .cancel) {}
             } message: { Text(message ?? "") }
@@ -175,6 +169,12 @@ struct EntriesView: View {
             } label: { action("합계", "sum") }
             Button(role: .destructive) { confirmDelete = true } label: { action("지우기", "trash") }
                 .tint(.red)
+                .confirmationDialog("고른 거래 \(picked.count)개를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("\(picked.count)개 지우기", role: .destructive) {
+                        let ids = picked
+                        if store.update({ data in data.entries.removeAll { ids.contains($0.id) } }) { finish() }
+                    }
+                } message: { Text("되돌릴 수 없습니다.") }
         }
         .disabled(picked.isEmpty)
         .padding(.vertical, 8).padding(.horizontal, 8)

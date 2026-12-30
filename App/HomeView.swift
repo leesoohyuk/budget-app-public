@@ -37,7 +37,7 @@ struct HomeView: View {
                 Section("이번 달 계산") {
                     MoneyRow(title: "수입", amount: summary.income)
                     MoneyRow(title: "고정 지출", amount: -summary.fixedTotal)
-                    if summary.savings > 0 { MoneyRow(title: "떼어 둘 돈", amount: -summary.savings) }
+                    if summary.savings > 0 { MoneyRow(title: "저축", amount: -summary.savings) }
                     MoneyRow(title: "자유롭게 쓸 돈", amount: summary.free, strong: true)
                     MoneyRow(title: "쓴 돈", amount: -summary.spent)
                 }

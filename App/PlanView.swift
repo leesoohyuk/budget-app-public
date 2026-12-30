@@ -23,14 +23,14 @@ struct PlanView: View {
                 Section {
                     Button { editingGoals = true } label: {
                         VStack(spacing: 10) {
-                            row("떼어 둘 돈", store.data.settings.savings == 0 ? "안 정함" : won(store.data.settings.savings))
+                            row("저축", store.data.settings.savings == 0 ? "안 정함" : won(store.data.settings.savings))
                             row("하루 한도", store.data.settings.dailyBudget == 0 ? "제한 없음" : won(store.data.settings.dailyBudget))
                             row("1주일 한도", store.data.settings.weeklyBudget == 0 ? "제한 없음" : won(store.data.settings.weeklyBudget))
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("goals")
-                } header: { Text("떼어 둘 돈과 한도") } footer: {
+                } header: { Text("저축과 한도") } footer: {
                     if let daily = summary.dailyAllowance, let weekly = summary.weeklyAllowance {
                         Text("지금은 오늘 \(won(daily)), 이번 주 \(won(max(0, weekly)))까지 쓸 수 있습니다.")
                     }
@@ -154,7 +154,15 @@ struct PlanEditor: View {
                 } footer: {
                     if item.repeats && item.day > 28 { Text("그 날이 없는 달은 말일로 계산합니다.") }
                 }
-                if !isNew { Button("지우기", role: .destructive) { confirmDelete = true } }
+                if !isNew {
+                    Button("지우기", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("‘\(item.name)’을 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("지우기", role: .destructive) {
+                                store.update { $0.removePlan(item.id) }
+                                dismiss()
+                            }
+                        } message: { Text("연결된 거래는 남고 일반 거래로 계산됩니다.") }
+                }
             }
             .navigationTitle(kind == .income ? "수입" : "고정 지출")
             .navigationBarTitleDisplayMode(.inline)
@@ -165,12 +173,6 @@ struct PlanEditor: View {
                         .disabled(item.amount == 0 || trimmedName.isEmpty).accessibilityIdentifier("savePlan")
                 }
             }
-            .confirmationDialog("‘\(item.name)’을 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("지우기", role: .destructive) {
-                    store.update { $0.removePlan(item.id) }
-                    dismiss()
-                }
-            } message: { Text("연결된 거래는 남고 일반 거래로 계산됩니다.") }
         }
     }
 
@@ -202,7 +204,7 @@ struct GoalsEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledAmount(title: "떼어 둘 돈", value: $savings)
+                    LabeledAmount(title: "저축", value: $savings)
                 } header: { Text("이번 달에 남길 돈") } footer: {
                     Text("매달 이만큼은 쓰지 않습니다. 나머지를 남은 날로 나눠 하루와 1주일에 쓸 돈을 정합니다.")
                 }
@@ -220,7 +222,7 @@ struct GoalsEditor: View {
                     Text("0원이면 제한이 없습니다. 위에서 계산한 금액보다 작게 정했을 때만 한도를 따릅니다.")
                 }
             }
-            .navigationTitle("떼어 둘 돈과 한도")
+            .navigationTitle("저축과 한도")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
@@ -307,7 +309,15 @@ struct CategoryEditor: View {
                         }
                     }
                 }
-                if !isNew { Button("분류 지우기", role: .destructive) { confirmDelete = true } }
+                if !isNew {
+                    Button("분류 지우기", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("‘\(item.name)’ 분류를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("지우기", role: .destructive) {
+                                store.update { $0.removeCategory(item.id) }
+                                dismiss()
+                            }
+                        } message: { Text("이 분류의 거래는 미분류로 남습니다.") }
+                }
             }
             .navigationTitle("분류")
             .navigationBarTitleDisplayMode(.inline)
@@ -318,12 +328,6 @@ struct CategoryEditor: View {
                 }
             }
             .onChange(of: item.mode) { _, _ in item.value = 0 }
-            .confirmationDialog("‘\(item.name)’ 분류를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("지우기", role: .destructive) {
-                    store.update { $0.removeCategory(item.id) }
-                    dismiss()
-                }
-            } message: { Text("이 분류의 거래는 미분류로 남습니다.") }
         }
     }
 

@@ -93,6 +93,12 @@ struct EntryEditor: View {
                 }
                 if !isNew {
                     Button("거래 지우기", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog("이 거래를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("지우기", role: .destructive) {
+                                store.update { data in data.entries.removeAll { $0.id == draft.id } }
+                                dismiss()
+                            }
+                        }
                 }
             }
             .navigationTitle(isNew ? "거래 추가" : "거래 고치기")
@@ -101,12 +107,6 @@ struct EntryEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("저장") { save() }.disabled(draft.amount == 0 && !(draft.isCharge && draft.face != nil)).accessibilityIdentifier("save")
-                }
-            }
-            .confirmationDialog("이 거래를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("지우기", role: .destructive) {
-                    store.update { data in data.entries.removeAll { $0.id == draft.id } }
-                    dismiss()
                 }
             }
             .onChange(of: draft.merchant) { _, name in

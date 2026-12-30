@@ -244,6 +244,73 @@ final class BudgetUITests: XCTestCase {
         XCTAssertEqual(label("remaining"), "800,000원")
     }
 
+    /// 지우기를 누르면 확인 창이 화면 가운데가 아니라 누른 버튼 바로 옆에 떠야 한다.
+    func testPopups() {
+        launch(["-reset", "-demo", "-restore"])
+        XCTAssertEqual(label("remaining"), "500,000원")
+
+        tab("내역")
+        tapRow("영화관")
+        ask("거래 지우기", then: "지우기", picture: "p1-entry")
+        app.buttons["취소"].firstMatch.tap()
+
+        app.buttons["선택"].tap()
+        app.buttons["모두 선택"].tap()
+        ask("지우기", then: "8개 지우기", picture: "p2-bulk")
+        app.buttons["완료"].tap()
+
+        tab("계획")
+        tapRow("통신비")
+        ask("지우기", then: "지우기", picture: "p3-plan")
+        app.buttons["취소"].firstMatch.tap()
+        tapRow("식비")
+        ask("분류 지우기", then: "지우기", picture: "p4-category")
+        app.buttons["취소"].firstMatch.tap()
+
+        tab("설정")
+        ask("백업에서 복원", then: "바꾸기", picture: "p6-restore")
+        app.buttons["카드·통장"].tap()
+        tapRow("현금")
+        ask("지우기", then: "지우기", picture: "p5-account")
+        app.buttons["닫기"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["카드·통장 추가"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        tapRow("자동 기록 켜는 법")
+        XCTAssertTrue(app.staticTexts["앱마다 한 번씩"].waitForExistence(timeout: 5))
+        shot("p7-guide")
+        app.swipeUp()
+        shot("p8-guide")
+    }
+
+    private func tapRow(_ name: String) {
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), name)
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        row.tap()
+    }
+
+    /// 버튼을 눌러 뜬 확인 버튼의 위치를 재고, 바깥을 눌러 닫는다.
+    private func ask(_ name: String, then confirm: String, picture: String) {
+        let button = app.buttons[name].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), name)
+        for _ in 0..<4 where !button.isHittable { app.swipeUp() }
+        let from = button.frame
+        button.tap()
+        let same = app.buttons.matching(NSPredicate(format: "label == %@", confirm))
+        var shown: CGRect?
+        for _ in 0..<20 where shown == nil {
+            Thread.sleep(forTimeInterval: 0.5)
+            shown = same.allElementsBoundByIndex.map(\.frame).first { !$0.isEmpty && abs($0.midY - from.midY) > 5 }
+        }
+        shot(picture)
+        guard let shown else { return XCTFail("\(name): 확인 창이 뜨지 않음") }
+        let gap = max(from.minY - shown.maxY, shown.minY - from.maxY)
+        print("RESULT \(name) 누른 곳 \(from) 확인 버튼 \(shown) 사이 \(gap)")
+        XCTAssertLessThan(gap, 120, "\(name): 확인 창이 누른 버튼에서 멀다")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        for _ in 0..<10 where same.count > (name == confirm ? 1 : 0) { Thread.sleep(forTimeInterval: 0.5) }
+    }
+
     /// 빈 앱에서 시작해 수입, 지출, 하루 한도를 넣고 껐다 켜도 남는지 본다.
     func testFirstUseFlow() {
         launch(["-reset"])

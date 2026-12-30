@@ -201,7 +201,7 @@ struct BudgetEngine {
         }
     }
 
-    /// 떼어 둘 돈과 고정 지출을 뺀 나머지를 남은 날로 나눠 하루와 1주일에 쓸 돈을 정한다.
+    /// 저축과 고정 지출을 뺀 나머지를 남은 날로 나눠 하루와 1주일에 쓸 돈을 정한다.
     private func allow(_ summary: inout BudgetSummary, at now: Date, thisWeek: Int, week: Period, before: Int) {
         let period = summary.period, settings = data.settings
         let planned = summary.income > 0
