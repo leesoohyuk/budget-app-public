@@ -282,6 +282,7 @@ private struct BulkType: View {
             Label(type.title, systemImage: type.symbol)
                 .font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 36)
+                .padding(.horizontal, 6)
                 .foregroundStyle(choice == type ? Color.white : .primary)
                 .background(choice == type ? Color.accentColor : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 9))
         }
