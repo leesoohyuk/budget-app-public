@@ -165,6 +165,9 @@ jobs:
             echo "준비하다 멈춰 다시 시작"; cp "$OUT/log.txt" "$OUT/log-first.txt"; rm -rf "$OUT.xcresult"; sleep 20
           done
           kill $MONITOR $PUSHER; tail -120 "$OUT/mac.txt"
+          # 알림이 단축어로 넘어가지 않은 까닭을 찾도록 가상 아이폰의 기록을 남긴다.
+          case "$*" in *Shortcut*) limit 100 xcrun simctl spawn "$SIM" log show --last 12m --style compact --info \
+            --predicate 'subsystem CONTAINS[c] "shortcuts" OR process CONTAINS[c] "siriactions" OR process CONTAINS[c] "BackgroundShortcut"' > "$OUT/shortcuts.txt" 2>&1; wc -l "$OUT/shortcuts.txt";; esac
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
           [ $CODE = 142 ] && { echo "제한 시간을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
           limit 120 xcrun xcresulttool export attachments --path "$OUT.xcresult" --output-path "$OUT/shots" > /dev/null
