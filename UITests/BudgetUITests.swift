@@ -329,6 +329,13 @@ final class BudgetUITests: XCTestCase {
         add.tap()
         Thread.sleep(forTimeInterval: 8)
         shot("k6-added")
+        // 추가한 뒤에도 ‘단축어 추가’ 화면이 앞에 남아 있으면 닫는다. 단축어는 이미 들어가 뒤에 열려 있다.
+        if add.exists, shortcuts.buttons["enum"].firstMatch.exists {
+            print("RESULT 추가 화면이 남아 있어 취소로 닫음")
+            shortcuts.buttons["취소"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 4)
+            shot("k6-closed")
+        }
         print("TREE 추가한 뒤\n\(shortcuts.debugDescription)")
         // 편집 화면에서 알림을 받을 앱을 두 개 고른다.
         func step(_ element: XCUIElement, _ name: String) {

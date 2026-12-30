@@ -631,6 +631,12 @@ final class VideoScenes: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 없음")
         say("단축어 앱이 열리고 이 단축어를 추가할지 묻습니다.", 4)
         press(add, "단축어 추가")
+        Thread.sleep(forTimeInterval: 5)
+        // 추가 화면이 앞에 남아 있으면 닫는다. 단축어는 이미 들어가 뒤에 열려 있다.
+        if add.exists, shortcuts.buttons["enum"].firstMatch.exists {
+            say("추가됐는데 이 화면이 남아 있으면 ‘취소’로 닫습니다.", 3)
+            press(shortcuts.buttons["취소"].firstMatch, "취소")
+        }
         let edit = shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch
         if edit.waitForExistence(timeout: 8) { press(edit, "편집") }
         say("동작과 알림 자동화는 이미 들어 있습니다. 흐린 글씨 ‘앱’만 고르면 됩니다.", 5)
