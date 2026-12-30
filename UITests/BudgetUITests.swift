@@ -366,6 +366,23 @@ final class BudgetUITests: XCTestCase {
         step(row("가계부"), "3first")
         step(shortcuts.buttons["_array_add_"].firstMatch, "4plus")
         step(row("미리 알림"), "5second")
+        // 받은 단축어의 자동화는 꺼진 채로 들어온다. 켜는 스위치를 차례로 찾는다.
+        let off = shortcuts.staticTexts["자동화가 꺼져 있음"].firstMatch
+        let turnOn = shortcuts.descendants(matching: .any).matching(NSPredicate(
+            format: "elementType IN {9, 40, 48} AND (label CONTAINS '자동화' OR label CONTAINS '활성' OR label CONTAINS '켜')")).firstMatch
+        let places: [(XCUIElement, String)] = [
+            (off, "6banner"),
+            (shortcuts.buttons["확장"].firstMatch, "6expand"),
+            (shortcuts.buttons["동작 옵션"].firstMatch, "6options"),
+        ]
+        for (place, name) in places where off.exists {
+            guard place.isHittable else { print("RESULT \(name) 누를 수 없음"); continue }
+            step(place, name)
+            print("RESULT \(name) 스위치: \(shortcuts.switches.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "")" })")
+            if off.exists, turnOn.exists, turnOn.isHittable { step(turnOn, name + "-on") }
+        }
+        print("RESULT 자동화 \(off.exists ? "꺼짐" : "켜짐")")
+        XCTAssertFalse(off.exists, "자동화가 켜져야 한다")
         shortcuts.buttons["BackButton"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 4)
         shot("k8-done")
@@ -376,14 +393,15 @@ final class BudgetUITests: XCTestCase {
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
         if allow.waitForExistence(timeout: 8) { allow.tap() }
         XCUIDevice.shared.press(.home)
-        for index in 0..<4 {
-            Thread.sleep(forTimeInterval: 12)
+        for index in 0..<14 {
+            Thread.sleep(forTimeInterval: 3)
             shot("k9-wait\(index)")
             // 처음에는 실행해도 되는지 아이폰이 물을 수 있다.
             let yes = springboard.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Always Allow', '허용', '항상 허용', 'Run', '실행'}")).firstMatch
             if yes.exists, yes.isHittable { print("RESULT 물음에 답함 \(yes.label)"); yes.tap() }
         }
-        app.activate()
+        springboard.icons["가계부"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         app.tabBars.buttons["내역"].tap()
         Thread.sleep(forTimeInterval: 3)
         shot("k10-ledger")
