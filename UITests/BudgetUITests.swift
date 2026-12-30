@@ -338,7 +338,9 @@ final class BudgetUITests: XCTestCase {
         let gap = below ? shown.minY - from.maxY : from.minY - shown.maxY
         print("RESULT \(name) 누른 곳 \(from) 확인 버튼 \(shown) \(below ? "아래" : "위")로 \(gap)")
         XCTAssertGreaterThanOrEqual(gap, -1, "\(name): 확인 창이 \(below ? "아래" : "위")에 뜨지 않음")
-        if from.width > 300 { XCTAssertEqual(shown.midX, from.midX, accuracy: 6, "\(name): 말풍선이 가운데에 있지 않음") }
+        let phone = app.frame
+        XCTAssertEqual(shown.midX, phone.midX, accuracy: 6, "\(name): 확인 창이 가운데에 있지 않음")
+        XCTAssertGreaterThan(shown.width, phone.width - 80, "\(name): 확인 창이 양옆에 맞지 않음")
         XCTAssertLessThan(gap, below ? 150 : 60, "\(name): 확인 창이 누른 버튼에서 멀다")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         for _ in 0..<10 where same.count > (name == confirm ? 1 : 0) { Thread.sleep(forTimeInterval: 0.5) }

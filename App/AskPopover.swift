@@ -25,6 +25,9 @@ struct AskPopover: ViewModifier {
         return window.bounds.inset(by: window.safeAreaInsets)
     }
 
+    /// 양옆을 화면에 맞춘다. 줄에서 뜨면 흰 칸 너비, 작은 단추에서 뜨면 아래 단추 줄 너비다.
+    private var width: CGFloat { screen.width - (frame.width > 200 ? 40 : 20) }
+
     private var needed: CGFloat {
         #if DEBUG
         // 화면 테스트에서 위쪽 공간이 모자란 경우를 만든다.
@@ -50,7 +53,7 @@ struct AskPopover: ViewModifier {
                         .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.red)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(16).frame(width: 260)
+                .padding(16).frame(width: width)
                 .presentationCompactAdaptation(.popover)
                 // 창이 닫힌 뒤에 실행해야 이어서 뜨는 안내나 화면 닫기가 묻히지 않는다.
                 .onDisappear {
