@@ -100,6 +100,8 @@ enum PaymentParser {
             out = !into && matches(text, #"(^|\s)[-−–] ?[0-9][0-9,]* ?원"#)
         }
         guard !amounts.isEmpty || out || into || back || charge else { return ignored }
+        // "카드 사용 패턴을 분석했어요"처럼 숫자도 없고 돈이 오갔다는 말도 없는 소식.
+        if amounts.isEmpty, !matches(text, "[0-9]|결제|승인|출금|입금|이체|송금|취소|환불|보냈|충전") { return ignored }
 
         // "출금 가능 금액 50,000원"처럼 얼마 남았는지만 알리는 글.
         if isHelp(text), !moved(text) { return ignored }
@@ -144,6 +146,8 @@ enum PaymentParser {
             // 낸 돈인지 받은 돈인지 확실하지 않다.
             return result
         } else if into {
+            // "오늘은 이자 받는 날!" 같은 제목이 보낸 사람 이름이 되지 않게 한다.
+            if text.contains("이자"), !sentToMe { result.merchant = "이자" }
             result.kind = .income
             result.type = has("이자") ? .interest : has("캐시백", "적립금") ? .cashback
                 : sentToMe || has("송금", "보냈", "받았") ? .received : .deposit
@@ -362,8 +366,17 @@ enum PaymentParser {
                 if !name.isEmpty { return String(name.prefix(40)) }
             }
         }
-        let withoutMoney = text.replacingOccurrences(
+        var withoutMoney = text.replacingOccurrences(
             of: #"\([^()\n]*(예정|할인|적립|사용)[^()\n]*\)|이번 ?달 첫|(?:USD|JPY|EUR|CNY|GBP|US\$|\$|¥|€) ?[0-9][0-9,.]*|[0-9][0-9,]* ?원[가-힣]?"#, with: " ", options: .regularExpression)
+        // 제목의 "여행 통장💜 (1234)"나 내 통장 이름은 가게가 아니다.
+        withoutMoney = withoutMoney.replacingOccurrences(
+            of: #"(?m)^[^\n|(]*\([0-9*]{3,}\) *$"#, with: " ", options: .regularExpression)
+        for name in accountNames where name.contains(" ") || name.contains("통장") {
+            let letters = name.filter { !$0.isWhitespace }.map { NSRegularExpression.escapedPattern(for: String($0)) }
+            guard letters.count >= 2 else { continue }
+            withoutMoney = withoutMoney.replacingOccurrences(
+                of: "(?<![가-힣A-Za-z0-9])" + letters.joined(separator: " ?") + "(?![가-힣A-Za-z])", with: " ", options: .regularExpression)
+        }
         for line in withoutMoney.components(separatedBy: CharacterSet(charactersIn: "\n|/")) {
             let name = clean(line)
             if !name.isEmpty { return String(name.prefix(40)) }

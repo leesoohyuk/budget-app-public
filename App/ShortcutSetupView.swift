@@ -22,11 +22,11 @@ struct ShortcutSetupView: View {
     ]
 
     var body: some View {
-        let linked = store.data.accounts.flatMap { account in (account.apps ?? []).map { (app: $0, account: account) } }
+        let linked = Set(store.data.accounts.flatMap { $0.apps ?? [] }).sorted()
         List {
             if !store.data.newApps.isEmpty {
                 Section {
-                    ForEach(store.data.newApps, id: \.self) { picker($0, nil) }
+                    ForEach(store.data.newApps, id: \.self) { link($0) }
                 } header: { Text("어느 카드·통장의 앱인가요?") } footer: {
                     Text("고르면 다음 알림부터 그 카드·통장으로 기록합니다. 이미 기록한 거래는 ‘내역’에서 바꿀 수 있습니다.")
                 }
@@ -41,7 +41,9 @@ struct ShortcutSetupView: View {
             }
             Section("누른 다음") { numbered(after) }
             if !linked.isEmpty {
-                Section("연결한 앱") { ForEach(linked, id: \.app) { picker($0.app, $0.account.id) } }
+                Section { ForEach(linked, id: \.self) { link($0) } } header: { Text("연결한 앱") } footer: {
+                    Text("한 앱에 통장이 여럿이면 모두 고릅니다. 알림에 적힌 통장 이름이나 계좌 끝번호로 구별하므로, 카드·통장의 ‘알림 속 다른 이름’에 끝번호를 적어 두세요.")
+                }
             }
             Section {
                 DisclosureGroup("단축어를 직접 만드는 순서") { numbered(manual) }
@@ -62,10 +64,21 @@ struct ShortcutSetupView: View {
         }
     }
 
-    private func picker(_ app: String, _ id: UUID?) -> some View {
-        Picker(app, selection: Binding(get: { id }, set: { id in store.update { $0.link(app: app, to: id) } })) {
-            Text("안 정함").tag(UUID?.none)
-            ForEach(store.data.accounts) { Text($0.name).tag(UUID?.some($0.id)) }
+    private func link(_ app: String) -> some View {
+        let names = store.data.accounts.filter { $0.isLinked(app) }.map(\.name)
+        return Menu {
+            ForEach(store.data.accounts) { account in
+                Toggle(account.name, isOn: Binding(
+                    get: { account.isLinked(app) }, set: { _ in store.update { $0.toggle(app: app, account.id) } }))
+            }
+        } label: {
+            HStack {
+                Text(app).foregroundStyle(Color.primary)
+                Spacer()
+                Text(names.isEmpty ? "안 정함" : names.joined(separator: ", ")).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
         }
     }
 

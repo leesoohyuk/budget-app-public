@@ -10,6 +10,7 @@ extension InboxItem {
         case .transfer: "내 통장끼리 옮긴 돈일 수 있어요"
         case .plan: "예정된 금액일 수 있어요"
         case .charge: "상품권 충전일 수 있어요"
+        case .account: "어느 통장인가요?"
         case .balance: kind == .expense ? "놓친 상품권 결제가 있어요" : "상품권 잔액이 더 많아요"
         }
     }
@@ -23,6 +24,7 @@ extension InboxItem {
         case .transfer: "arrow.left.arrow.right"
         case .plan: "calendar"
         case .charge: "plus.circle"
+        case .account: "building.columns"
         case .balance: "wallet.bifold"
         }
     }
@@ -138,6 +140,7 @@ struct InboxDetail: View {
         case .plan: "예정된 금액이 맞아요"
         case .charge(let id): (store.data.account(id)?.name ?? "상품권") + " 충전이에요"
         case .bonus: "적립·환급받았어요"
+        case .from(let id): "‘" + (store.data.account(id)?.name ?? "통장") + "’ 거래예요"
         case .drop: "기록하지 않기"
         }
     }
@@ -151,6 +154,7 @@ struct InboxDetail: View {
         case .cardBill: "카드로 결제할 때 이미 지출로 셌다면, 카드값은 합계에서 빼야 두 번 세지 않습니다."
         case .transfer: "내 통장끼리 옮긴 돈은 지출이나 수입으로 세지 않습니다."
         case .plan: "맞으면 예정된 금액 대신 실제 금액으로 계산합니다."
+        case .account: "한 앱에 통장이 여럿인데 알림에 이름이나 끝번호가 없습니다. 고르면 그 통장의 규칙대로 기록합니다."
         case .charge: "충전은 지출로 세지 않고, 상품권을 쓸 때 셉니다."
         case .balance: "알림에 적힌 잔액과 가계부의 계산이 이만큼 다릅니다."
         }

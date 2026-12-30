@@ -80,4 +80,45 @@ final class DateAccountTests: XCTestCase {
         if let item = data.inbox.first { data.resolve(item.id, as: .record) }
         XCTAssertEqual(remaining, 880_000)
     }
+
+    /// 한 앱에 매달 넣는 통장과 평소 통장이 함께 있다. 제목에 통장 이름과 끝번호가 온다.
+    func testTwoAccountsInOneApp() {
+        let app = "com.example.bank", dating = data.accounts.last!.id, daily = data.accounts[1].id
+        data.accounts[data.accounts.count - 1].keywords = "1234"
+        data.accounts[1].keywords = "5678"
+        data.toggle(app: app, dating)
+        data.toggle(app: app, daily)
+        XCTAssertTrue(data.newApps.isEmpty)
+        func notice(_ text: String) -> AutoResult {
+            now += 1_800
+            return data.receive(text, app: app, at: now)
+        }
+        _ = notice("데이트 통장💜 (1234)\n출금 14,000원 | 시외버스표(BUS")
+        XCTAssertEqual(data.entries.last?.accountID, dating)
+        XCTAssertEqual(data.entries.last?.merchant, "시외버스표(BUS")
+        XCTAssertEqual(remaining, 900_000)
+        _ = notice("생활비 (5678)\n출금 6,000원 | 동네식당")
+        XCTAssertEqual(data.entries.last?.accountID, daily)
+        XCTAssertEqual(data.entries.last?.merchant, "동네식당")
+        XCTAssertEqual(remaining, 894_000)
+        // 이름은 같은데 끝번호만 있는 이자 알림.
+        XCTAssertEqual(notice("오늘은 정기이자 받는 날!\n입출금통장(1234)에 23원이 입금되었어요.").status, .ignored)
+        _ = notice("오늘은 정기이자 받는 날!\n입출금통장(5678)에 40원이 입금되었어요.")
+        XCTAssertEqual(data.entries.last?.trade, .interest)
+        XCTAssertEqual(data.entries.last?.merchant, "이자")
+        XCTAssertEqual(notice("신용 소식 이번 달 분석 완료!\n내 카드 사용 패턴을 분석해드렸어요. 지금 바로 확인해보세요.").status, .ignored)
+        XCTAssertTrue(data.inbox.isEmpty)
+
+        // 구별할 말이 없으면 묻고, 고르면 그 통장의 규칙대로 한다.
+        for (id, left) in [(dating, 894_040), (daily, 889_040)] {
+            XCTAssertEqual(notice("출금 5,000원 | 동네빵집").status, .needsCheck)
+            XCTAssertEqual(data.choices(for: data.inbox[0]), [.from(daily), .from(dating), .drop])
+            data.resolve(data.inbox[0].id, as: .from(id))
+            XCTAssertEqual(data.entries.last?.accountID, id)
+            XCTAssertEqual(remaining, left)
+            XCTAssertTrue(data.inbox.isEmpty)
+        }
+        data.toggle(app: app, dating); data.toggle(app: app, daily)
+        XCTAssertEqual(data.newApps, [app], "모두 끊으면 다시 묻는다")
+    }
 }
