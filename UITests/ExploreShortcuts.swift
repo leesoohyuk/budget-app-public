@@ -33,19 +33,17 @@ final class ExploreShortcuts: XCTestCase {
         for _ in 0..<3 where tap(["계속", "Continue"]) { look("welcome") }
         _ = tap(["단축어 생성", "새로운 단축어", "생성", "추가", "Create Shortcut", "New Shortcut", "Add"]); look("new")
         _ = tap(["편집기", "편집", "Edit"]); look("edit")
-        // 우리 앱의 동작을 넣는다.
-        find("결제 알림"); look("action-search")
-        _ = tap(["결제 알림 기록"]); look("action-added")
-        // 알림 자동화를 넣는다.
-        if !tap(["자동화"]) { find(""); _ = tap(["자동화"]) }
-        look("automation")
-        if !tap(["알림"]) { s.swipeUp(); _ = tap(["알림"]) }
+        _ = tap(["자동화"]); look("automation")
+        if !tap(["알림"]) { s.swipeUp(); look("automation2"); _ = tap(["알림"]) }
         look("notification")
         if !tap(["앱"]) { _ = tap(["선택", "모든 앱"]) }
         look("apps")
         _ = tap(["건강", "메시지", "캘린더"]); _ = tap(["미리 알림", "사진", "지도"]); look("apps-picked")
         _ = tap(["완료", "확인", "다음", "추가"]); look("after")
-        s.swipeUp(); look("after-scroll")
+        find("결제"); _ = tap(["Continue", "계속"]); look("action-search")
+        _ = tap(["결제 알림 기록"]); look("action-added")
+        _ = tap(["알림 내용"]); look("text-field")
+        _ = tap(["알림", "단축어 입력", "변수 선택"]); look("variable")
         _ = tap(["정보"]); look("info")
         _ = tap(["개인정보 보호"]); look("privacy")
     }
