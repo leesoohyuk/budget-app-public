@@ -4,19 +4,18 @@ import SwiftUI
 struct ShortcutSetupView: View {
     @Environment(LedgerStore.self) private var store
     @State private var problem = ""
-    @State private var isGetting = false
 
     private let after = [
         "아래에 뜨는 메뉴에서 ‘단축어’를 고릅니다.",
         "단축어 앱에서 ‘단축어 추가’를 누릅니다.",
-        "알림을 받을 앱을 모두 고르고 자동화를 켭니다. 앱이 여러 개여도 단축어는 하나면 됩니다.",
+        "추가된 단축어를 열고 흐린 글씨 ‘앱’을 눌러 결제 알림을 보내는 앱을 고릅니다. 옆의 +를 누르면 앱을 더 넣을 수 있습니다.",
     ]
     private let manual = [
-        "단축어 앱에서 +를 눌러 새 단축어를 만들고, ‘결제 알림 기록’ 동작을 찾아 넣습니다.",
-        "편집 화면에서 ‘자동화’를 누르고 ‘알림’을 고른 뒤, 결제 알림을 보내는 앱을 모두 고릅니다.",
-        "‘알림 내용’ 칸에 받은 알림의 제목, 부제목, 본문을 차례로 넣고 사이마다 줄을 바꿉니다.",
-        "‘보낸 앱’ 칸에 받은 알림의 앱을 넣고, 그 앱의 ‘번들 식별자’를 고릅니다.",
-        "‘실행 전에 확인’은 끄고, 정보 버튼의 개인정보 보호에서 ‘잠겨 있을 때 실행 허용’을 켭니다.",
+        "단축어 앱에서 +를 누르고 ‘편집’을 누릅니다.",
+        "아래의 ‘자동화’를 누르고 ‘알림’을 고릅니다. 흐린 글씨 ‘앱’을 눌러 앱을 고르고, +로 더 넣습니다.",
+        "아래 검색칸에서 ‘결제 알림 기록’을 찾아 넣습니다.",
+        "‘알림 내용’을 누르고 ‘변수 선택’에서 받은 알림의 제목, 부제목, 본문을 차례로 넣습니다. 사이마다 줄을 바꿉니다.",
+        "동작 옆의 화살표를 눌러 ‘보낸 앱’에 받은 알림의 앱을 넣고, 그 앱의 번들 식별자를 고릅니다.",
     ]
 
     var body: some View {
@@ -31,13 +30,11 @@ struct ShortcutSetupView: View {
             }
             Section {
                 Button { open() } label: {
-                    Text(isGetting ? "단축어 받는 중…" : "단축어 설정").fontWeight(.semibold).frame(maxWidth: .infinity)
+                    Text("단축어 설정").fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).disabled(isGetting)
+                .buttonStyle(.borderedProminent).controlSize(.large)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                if !problem.isEmpty { Text(problem).foregroundStyle(.secondary) }
-            } footer: {
-                Text("처음 한 번, 단축어 파일을 외부 서비스 HubSign에 보내 서명받습니다. 파일에는 이 앱의 ID만 있고 거래나 금액은 없습니다.")
+                if !problem.isEmpty { Text(problem).foregroundStyle(.secondary).textSelection(.enabled) }
             }
             Section("누른 다음") { numbered(after) }
             if !linked.isEmpty {
@@ -71,10 +68,6 @@ struct ShortcutSetupView: View {
 
     private func open() {
         problem = ""
-        isGetting = true
-        Task {
-            defer { isGetting = false }
-            do { try ShortcutHandoff.show(await ShortcutSigner.file()) } catch { problem = error.localizedDescription }
-        }
+        do { try ShortcutHandoff.show(ShortcutFile.url()) } catch { problem = error.localizedDescription }
     }
 }

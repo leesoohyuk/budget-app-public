@@ -309,7 +309,7 @@ final class BudgetUITests: XCTestCase {
             .first { $0.frame.width > 200 }?.tap()
         // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
         let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        Thread.sleep(forTimeInterval: 15)
+        Thread.sleep(forTimeInterval: 5)
         shot("k4-menu")
         print("TREE 메뉴\n\(app.debugDescription)")
         let target = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch

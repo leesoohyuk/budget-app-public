@@ -536,14 +536,20 @@ final class VideoScenes: XCTestCase {
         // 뒤에 있는 버튼과 이름이 같을 수 있어, 방금 누른 자리에 있지 않은 것을 고른다.
         let from = button.frame
         let same = app.buttons.matching(NSPredicate(format: "label == %@", confirm))
-        var shown: XCUIElement?
+        var shown: CGRect?
         for _ in 0..<40 where shown == nil {
             Thread.sleep(forTimeInterval: 0.5)
-            shown = same.allElementsBoundByIndex.first { !$0.frame.isEmpty && abs($0.frame.midY - from.midY) > 5 }
+            shown = same.allElementsBoundByIndex.map(\.frame).first { !$0.isEmpty && abs($0.midY - from.midY) > 5 }
         }
         say(note, 4)
         guard let shown else { return XCTFail("\(name): 확인 창이 뜨지 않음") }
-        if sure { press(shown, confirm) } else {
+        if sure {
+            // 화면을 밀면 창이 닫히므로 찾아 둔 자리를 바로 누른다.
+            log("aim", "\(Int(shown.midX))", "\(Int(shown.midY))", confirm)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: shown.midX, dy: shown.midY)).tap()
+            log("tap", "\(Int(shown.midX))", "\(Int(shown.midY))", confirm)
+            Thread.sleep(forTimeInterval: 1)
+        } else {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
