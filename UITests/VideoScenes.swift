@@ -210,7 +210,11 @@ final class VideoScenes: XCTestCase {
         scene("01", "처음 열고 계획 세우기", [])
         goHome()
         let icon = home.icons["가계부"].firstMatch
-        for _ in 0..<4 where !icon.isHittable { home.swipeLeft() }
+        // 다른 쪽에 있는 아이콘은 눌리는지 물으면 오류가 나서, 자리만 보고 넘긴다.
+        XCTAssertTrue(icon.waitForExistence(timeout: 60))
+        for _ in 0..<4 where !home.frame.contains(icon.frame) || icon.frame.isEmpty {
+            home.swipeLeft(); Thread.sleep(forTimeInterval: 2)
+        }
         say("설치하고 처음 여는 상황입니다. 기록이 하나도 없습니다.")
         press(icon, "가계부 아이콘")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
