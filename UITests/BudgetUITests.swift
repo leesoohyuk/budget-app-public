@@ -342,7 +342,9 @@ final class BudgetUITests: XCTestCase {
         func row(_ name: String) -> XCUIElement {
             shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN {9, 48, 75}", name)).firstMatch
         }
-        step(shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch, "1edit")
+        // 추가한 단축어는 편집 화면으로 바로 열리기도 하고, 편집 버튼을 눌러야 하기도 한다.
+        let edit = shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch
+        if edit.waitForExistence(timeout: 5) { step(edit, "1edit") } else { print("RESULT 편집 화면이 바로 열림") }
         if !shortcuts.buttons["enum"].firstMatch.waitForExistence(timeout: 5) {
             // 서명 서비스가 자동화를 빼 버린 파일이면 직접 넣는다.
             print("RESULT 받은 단축어에 자동화가 없음")

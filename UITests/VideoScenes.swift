@@ -631,7 +631,8 @@ final class VideoScenes: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 없음")
         say("단축어 앱이 열리고 이 단축어를 추가할지 묻습니다.", 4)
         press(add, "단축어 추가")
-        press(shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch, "편집")
+        let edit = shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch
+        if edit.waitForExistence(timeout: 8) { press(edit, "편집") }
         say("동작과 알림 자동화는 이미 들어 있습니다. 흐린 글씨 ‘앱’만 고르면 됩니다.", 5)
         press(shortcuts.buttons["enum"].firstMatch, "앱")
         func row(_ name: String) -> XCUIElement {
