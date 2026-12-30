@@ -532,9 +532,11 @@ final class VideoScenes: XCTestCase {
     /// 지우기를 누르고, 바로 옆에 뜬 확인 창을 보여준다. sure 이면 확인을 누르고 아니면 바깥을 눌러 닫는다.
     private func ask(_ name: String, then confirm: String, _ note: String, sure: Bool) {
         let button = app.buttons[name].firstMatch
-        press(button, name)
-        // 뒤에 있는 버튼과 이름이 같을 수 있어, 방금 누른 자리에 있지 않은 것을 고른다.
+        XCTAssertTrue(button.waitForExistence(timeout: 60), "\(name) 없음")
+        for _ in 0..<6 where !button.isHittable { app.swipeUp(velocity: .slow); log("scroll") }
+        // 확인 창의 버튼과 이름이 같을 수 있어, 누르기 전에 자리를 재고 그 자리에 있지 않은 것을 고른다.
         let from = button.frame
+        press(button, name)
         let same = app.buttons.matching(NSPredicate(format: "label == %@", confirm))
         var shown: CGRect?
         for _ in 0..<40 where shown == nil {
