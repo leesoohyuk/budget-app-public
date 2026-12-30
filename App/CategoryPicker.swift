@@ -9,7 +9,21 @@ extension LedgerData {
     }
 }
 
-/// 분류를 한 번에 눌러 고르는 단추들.
+/// 종류처럼 한 줄로 보이고, 누르면 목록에서 고르는 분류 칸.
+struct CategoryRow: View {
+    @Environment(LedgerStore.self) private var store
+    @Binding var selection: UUID?
+
+    var body: some View {
+        Picker("분류", selection: $selection) {
+            ForEach(store.data.categories) { Label($0.name, systemImage: $0.symbol).tag(UUID?.some($0.id)) }
+            Label("미분류", systemImage: "questionmark.circle").tag(UUID?.none)
+        }
+        .accessibilityIdentifier("category")
+    }
+}
+
+/// 여러 거래의 분류를 바꾸는 창에서 쓰는 단추들.
 struct CategoryPicker: View {
     @Environment(LedgerStore.self) private var store
     @Binding var selection: UUID?

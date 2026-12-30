@@ -96,8 +96,8 @@ struct InboxDetail: View {
                 } footer: { Text(help) }
                 if choosesCategory {
                     Section {
-                        CategoryPicker(selection: $category)
-                    } header: { Text("분류") } footer: { Text("지출로 기록할 때 이 분류로 넣습니다.") }
+                        CategoryRow(selection: $category)
+                    } footer: { Text("지출로 기록할 때 이 분류로 넣습니다.") }
                 }
                 if store.data.canRemember(item) {
                     Section {

@@ -274,6 +274,13 @@ final class BudgetUITests: XCTestCase {
         // 뒤에 있는 홈과 계획 화면에도 "고정 지출" 글자가 있어서, 고르는 칸(버튼)만 찾는다.
         XCTAssertFalse(app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH %@ AND NOT label CONTAINS %@", "고정 지출", "추가")).firstMatch.exists)
+        let category = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label BEGINSWITH %@", "category", "분류, ")).firstMatch
+        XCTAssertTrue(category.waitForExistence(timeout: 5), "분류를 고르는 칸이 없다")
+        category.tap()
+        XCTAssertTrue(app.buttons["쇼핑"].firstMatch.waitForExistence(timeout: 5))
+        shot("b-category")
+        app.buttons["쇼핑"].firstMatch.tap()
         shot("b-editor")
         app.buttons["save"].tap()
         XCTAssertEqual(label("remaining"), "994,500원")

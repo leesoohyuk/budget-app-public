@@ -30,6 +30,11 @@ struct EntryEditor: View {
             Form {
                 Section {
                     Picker("종류", selection: Binding(get: { draft.trade }, set: { choose($0) })) { TradeOptions(options: trades) }
+                    if draft.kind == .expense || draft.kind == .refund {
+                        CategoryRow(selection: Binding(
+                            get: { draft.categoryID },
+                            set: { draft.categoryID = $0; draft.picked = true; pickedCategory = true }))
+                    }
                     HStack {
                         Text(voucher != nil ? "상품권 금액" : draft.isCharge ? "낸 돈" : draft.isChargeCancel ? "돌려받은 돈" : "금액")
                         AmountField(value: $draft.amount, id: "amount", autofocus: draft.amount == 0)
@@ -40,13 +45,6 @@ struct EntryEditor: View {
                     TextField(draft.kind == .income ? "보낸 사람이나 내용" : "가게나 내용", text: $draft.merchant)
                         .accessibilityIdentifier("merchant")
                     DatePicker("날짜", selection: $draft.date)
-                }
-                if draft.kind == .expense || draft.kind == .refund {
-                    Section("분류") {
-                        CategoryPicker(selection: Binding(
-                            get: { draft.categoryID },
-                            set: { draft.categoryID = $0; draft.picked = true; pickedCategory = true }))
-                    }
                 }
                 Section {
                     Picker("카드·통장", selection: $draft.accountID) {
