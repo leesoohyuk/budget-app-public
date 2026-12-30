@@ -137,6 +137,13 @@ extension LedgerData {
 
         // 상품권 앱의 충전 알림. 실제로 낸 돈은 통장 출금 알림과 짝지어 맞춘다.
         if let voucher, parsed.isCharge, !raw.contains("취소"), !raw.contains("환불"), let face = parsed.amounts.max() {
+            parsed.amount = face
+            if parsed.isUnsureCharge { return ask(.charge, nil, "상품권 충전인지 상품권으로 쓴 것인지 모름") }
+            // 같은 충전 알림이 두 번 올 수도, 정말 두 번 충전했을 수도 있다.
+            if let same = entries.last(where: {
+                $0.chargeTo == voucher.id && $0.face == face && $0.accountID == nil && $0.isAuto == true
+                    && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+            }) { return ask(.duplicate, same.id, "조금 전 충전과 같은 충전일 수 있음") }
             return charge(voucher, face: face, amounts: parsed.amounts, at: now)
         }
 
@@ -162,7 +169,7 @@ extension LedgerData {
         // 통장에서 충전한 돈이 나갔다는 알림.
         let named = voucher == nil ? vouchers(in: raw) : []
         let leaving = parsed.amounts.count == 1 && (parsed.isBankMove || (parsed.isCharge && parsed.looksLikeTransfer))
-        if voucher == nil, leaving, let paid = parsed.amount {
+        if voucher == nil, leaving, !parsed.isIncoming, let paid = parsed.amount {
             // 상품권 앱 알림이 먼저 왔으면 실제 출금액과 통장을 채운다.
             if let index = entries.lastIndex(where: {
                 $0.isCharge && $0.isAuto == true && $0.accountID == nil
@@ -191,6 +198,18 @@ extension LedgerData {
         // 상품권은 할인받은 만큼 실제 부담이 적다.
         if kind == .expense { entry = priced(entry) }
 
+        // 같은 취소를 두 번 알리면 두 번 되돌리지 않는다.
+        if kind == .refund, let same = entries.last(where: {
+            $0.kind == .refund && $0.isAuto == true && $0.faceValue == entry.amount && !entry.merchant.isEmpty
+                && Self.sameName($0.merchant, entry.merchant) && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+        }) {
+            // 상품권 결제의 취소는 상품권 거래로 적으므로, 다른 앱이 알린 것이면 원래 두 번 오는 조합이다.
+            guard layer(same.accountID) != layer(source) else {
+                return ask(.duplicate, same.id, "조금 전 취소와 같은 취소일 수 있음")
+            }
+            return AutoResult(status: .recorded, title: same.merchant, amount: same.amount, note: "같은 취소를 두 앱이 알려서 하나로 합침")
+        }
+
         // 1. 취소·환불은 원래 결제를 찾아 그대로 되돌린다.
         if kind == .refund, let original = originalPayment(of: entry) {
             let counted = engine.isCounted(original)
@@ -200,7 +219,10 @@ extension LedgerData {
             entry.categoryID = original.categoryID
             entry.planID = original.planID
             entry.counting = counted ? .include : .exclude
-            entry.accountID = entry.accountID ?? original.accountID
+            // 상품권 잔액이 돌아와야 하므로, 카드나 지갑이 알린 취소도 원래 낸 상품권으로 적는다.
+            if prepaid(original.accountID) != nil || account(source)?.role == .wallet || source == nil {
+                entry.accountID = original.accountID
+            }
             return keep(entry.trade.title, counted ? .into : .none, "원래 결제를 찾아 되돌림")
         }
         // 일부만 취소했으면 원래 결제에서 그만큼만 되돌린다.
@@ -305,7 +327,9 @@ extension LedgerData {
 
         // 7. 예정된 수입·고정 지출과 짝짓는다.
         let summary = engine.summary(at: now)
-        let waiting = (kind == .income ? summary.incomes : summary.fixed).filter { $0.actual == nil }
+        let waiting = (kind == .income ? summary.incomes : summary.fixed)
+            // 취소해서 0원이 된 것은 다시 낼 수 있다.
+            .filter { ($0.actual ?? 0) == 0 }
         if let plan = waiting.first(where: {
             Self.mentions($0.item.name, in: raw) && abs($0.item.amount - entry.amount) * 2 <= $0.item.amount
         }) {
@@ -505,6 +529,10 @@ extension LedgerData {
         if isChargeCancel(item), let account = prepaid(item.accountID), let face = item.amount {
             return chargeCancelEntry(account, paid: account.price(of: face), face: face, at: item.date)
         }
+        if item.reason == .duplicate, let same = entries.first(where: { $0.id == item.relatedID }), same.isCharge,
+           let account = prepaid(same.chargeTo), let face = item.amount {
+            return chargeEntry(account, paid: account.price(of: face), face: face, from: nil, at: item.date)
+        }
         var entry = LedgerEntry(date: item.date, kind: item.kind, amount: item.amount ?? 0, merchant: item.merchant,
                                 accountID: item.accountID, isAuto: true,
                                 bankMove: item.type?.isBankMove == true ? true : nil, type: item.type)
@@ -563,7 +591,7 @@ extension LedgerData {
             entry.kind == .expense && entry.faceValue - (back[entry.id] ?? 0) >= refund.amount
                 && entry.date <= refund.date && refund.date.timeIntervalSince(entry.date) <= 90 * 86_400
                 && !entry.merchant.isEmpty && !refund.merchant.isEmpty && Self.sameName(entry.merchant, refund.merchant)
-        }.max { $0.date < $1.date }
+        }.max { ($0.accountID == refund.accountID ? 1 : 0, $0.date) < ($1.accountID == refund.accountID ? 1 : 0, $1.date) }
     }
 
     /// 90일 안에 같은 금액으로 결제했고 아직 취소되지 않은 거래.
@@ -573,6 +601,6 @@ extension LedgerData {
             entry.kind == .expense && entry.faceValue == refund.amount && !used.contains(entry.id)
                 && entry.date <= refund.date && refund.date.timeIntervalSince(entry.date) <= 90 * 86_400
                 && !entry.merchant.isEmpty && !refund.merchant.isEmpty && Self.sameName(entry.merchant, refund.merchant)
-        }.max { $0.date < $1.date }
+        }.max { ($0.accountID == refund.accountID ? 1 : 0, $0.date) < ($1.accountID == refund.accountID ? 1 : 0, $1.date) }
     }
 }

@@ -142,6 +142,8 @@ struct BudgetEngine {
         let week = week(containing: now)
         var thisWeek = 0
 
+        // 지난달에 낸 고정 지출을 돌려받은 것은 이번 달 고정 지출과 상관없이 남은 돈을 늘린다.
+        let here = Set(data.entries.filter { period.contains($0.date) }.map(\.id))
         for entry in data.entries where period.contains(entry.date) && isCounted(entry) {
             if entry.kind == .income {
                 if let id = entry.planID, incomeDates[id] != nil {
@@ -153,7 +155,7 @@ struct BudgetEngine {
             }
             let signed = entry.kind == .refund ? -entry.amount : entry.amount
             // 고정 지출은 이미 빼 두었으므로 쓴 돈에 다시 넣지 않는다.
-            if let id = entry.planID, fixedDates[id] != nil {
+            if let id = entry.planID, fixedDates[id] != nil, entry.refundOf.map(here.contains) != false {
                 actual[id, default: 0] += signed
                 continue
             }

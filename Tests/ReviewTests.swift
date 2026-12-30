@@ -118,6 +118,30 @@ final class ReviewTests: XCTestCase {
         _ = voucher
     }
 
+    /// 고치면서 새로 생길 수 있는 문제.
+    func testStillRightAfterFixes() {
+        // 정말 두 번 충전했으면 확인함에서 충전으로 남긴다.
+        let voucher = data.accounts[3].id
+        receive("100,000원 충전 완료", "푸른장터")
+        receive("100,000원 충전 완료", "푸른장터", after: 1)
+        data.resolve(data.inbox[0].id, as: .record)
+        XCTAssertEqual(data.voucherBalance(voucher).face, 200_000)
+        XCTAssertEqual(summary.spent, 0, "충전은 쓴 돈이 아니다")
+        // 두 앱이 알린 취소는 묻지 않고 하나로 본다.
+        receive("시장반찬 10,000원 결제 완료", "푸른장터", after: 30)
+        receive("시장반찬 10,000원 결제 취소", "푸른장터", after: 30)
+        receive("한빛\n시장반찬 10,000원 결제취소", after: 1)
+        XCTAssertEqual(data.voucherBalance(voucher).face, 200_000)
+        XCTAssertTrue(data.inbox.isEmpty)
+
+        check("진짜 취소", "한빛\n동네식당 18,000원 결제 취소 안내", ["물음(18000)"])
+        check("이번 달 쓴 돈 안내", "한빛\n이번 달 카드 사용금액 350,000원", ["물음(금액 모름)", "넘김"])
+        check("권하는 광고", "한빛\n결제하면 3,000원 드려요 (최대 5회)", ["넘김"])
+        check("내 통장에서 보낸 돈", "한빛\n내 통장 → 우리은행 50,000원 이체", ["\(expense)(50000)", "물음(50000)"])
+        check("주문과 결제 금액", "한빛\n동네식당 주문금액 20,000원 결제금액 18,000원 결제 완료", ["\(expense)(18000)"])
+        check("예정 뒤 완료", "한빛\n출금 예정이던 통신비\n50,000원 출금 완료", ["\(expense)(50000)", "물음(50000)"])
+    }
+
     func testVoucherCancelFromCard() {
         receive("다라뱅크\n출금 90,000원 푸른장터")
         receive("100,000원 충전 완료", "푸른장터", after: 1)
@@ -137,7 +161,8 @@ final class ReviewTests: XCTestCase {
         XCTAssertEqual(summary.remaining, 2_000_000, "재현 8a 지난달 고정 지출의 환불")
         now = at(12, 25)
         receive("한빛\n통신비 50,000원 자동이체 출금")
-        XCTAssertEqual(summary.spent, 0, "재현 8b 환불 뒤 이번 달 고정 지출이 일반 지출로")
+        XCTAssertEqual(data.entries.last?.planID, data.fixed[0].id, "재현 8b 환불 뒤 이번 달 고정 지출이 일반 지출로")
+        XCTAssertEqual(summary.remaining, 2_000_000, "재현 8b 이번 달 고정 지출을 낸 뒤에도 환불액이 남는다")
 
         data.entries = []; data.inbox = []
         now = at(12, 25)
