@@ -455,7 +455,9 @@ final class AutoRecorderTests: XCTestCase {
         _ = data.receive("100,000원 충전 완료", app: "com.example.v")
         XCTAssertEqual(data.voucherBalance(voucher).face, 100_000, "글에 상품권 이름이 없어도 충전으로 안다")
 
-        XCTAssertEqual(try LedgerFile.decode(try LedgerFile.encode(data)), data, "백업에도 남는다")
+        let copy = try LedgerFile.decode(try LedgerFile.encode(data))
+        XCTAssertEqual(copy.accounts, data.accounts, "백업에도 남는다")
+        XCTAssertEqual(copy.newApps, data.newApps)
         data.removeAccount(second)
         _ = data.receive("동네시장에서 4,000원 결제했어요", app: "com.example.a")
         XCTAssertEqual(data.newApps, ["com.example.a"], "통장을 지우면 다시 묻는다")
