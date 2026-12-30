@@ -25,6 +25,7 @@ extension LedgerStore {
             let store = LedgerStore(url: url)
             if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
             if arguments.contains("-notices") { store.update { data in DemoData.notices.forEach { _ = data.receive($0) } } }
+            if arguments.contains("-new-app") { store.update { _ = $0.receive("편의점에서 2,300원 결제했어요", app: "com.example.hanbit") } }
             // 재부팅 직후처럼 잠금 설정을 앱이 켜진 뒤에야 읽은 경우를 흉내 낸다.
             if arguments.contains("-late-lock") {
                 Task {

@@ -144,9 +144,6 @@ final class BudgetUITests: XCTestCase {
         }
         XCTAssertTrue(next.exists, "다음 알림 시각이 나오지 않음")
         shot("e2-settings")
-        app.buttons["자동 기록 켜는 법"].tap()
-        XCTAssertTrue(app.staticTexts["만들어야 할 자동화"].waitForExistence(timeout: 5) || app.staticTexts["앱마다 한 번씩"].exists)
-        shot("e3-guide")
     }
 
     private func open(_ row: String, then button: String, picture: String) {
@@ -244,7 +241,7 @@ final class BudgetUITests: XCTestCase {
         XCTAssertEqual(label("remaining"), "800,000원")
     }
 
-    /// 지우기를 누르면 확인 창이 화면 가운데가 아니라 누른 버튼 바로 옆에 떠야 한다.
+    /// 지우기를 누르면 확인 창이 누른 버튼 바로 위에 뜨고, 위쪽 공간이 모자라면 아래에 떠야 한다.
     func testPopups() {
         launch(["-reset", "-demo", "-restore"])
         XCTAssertEqual(label("remaining"), "500,000원")
@@ -274,12 +271,46 @@ final class BudgetUITests: XCTestCase {
         ask("지우기", then: "지우기", picture: "p5-account")
         app.buttons["닫기"].firstMatch.tap()
         XCTAssertTrue(app.buttons["카드·통장 추가"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        tapRow("자동 기록 켜는 법")
-        XCTAssertTrue(app.staticTexts["앱마다 한 번씩"].waitForExistence(timeout: 5))
-        shot("p7-guide")
-        app.swipeUp()
-        shot("p8-guide")
+    }
+
+    func testPopupBelow() {
+        launch(["-reset", "-demo", "-restore", "-no-room-above"])
+        tab("설정")
+        ask("백업에서 복원", then: "바꾸기", picture: "p9-below", below: true)
+        app.buttons["백업에서 복원"].tap()
+        let sure = app.buttons["바꾸기"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 5))
+        sure.tap()
+        XCTAssertTrue(app.alerts.staticTexts["복원했습니다. 거래 8개가 있습니다."].waitForExistence(timeout: 10), "확인을 눌러야 복원된다")
+        app.alerts.buttons["확인"].tap()
+        tab("내역")
+        app.buttons["선택"].tap()
+        app.buttons["모두 선택"].tap()
+        app.buttons["통장"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["안 정함"].waitForExistence(timeout: 5))
+        shot("p10-menu")
+    }
+
+    /// 처음 보는 앱의 알림을 카드·통장에 잇고, 단축어 앱으로 넘어간다.
+    func testShortcutSetup() {
+        launch(["-reset", "-demo", "-new-app"])
+        let ask = app.buttons["새 앱 1개의 카드·통장 고르기"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        shot("k1-home")
+        ask.tap()
+        tapRow("com.example.hanbit")
+        XCTAssertTrue(app.buttons["다라뱅크"].firstMatch.waitForExistence(timeout: 5))
+        shot("k2-pick")
+        app.buttons["다라뱅크"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["연결한 앱"].waitForExistence(timeout: 5))
+        app.buttons["단축어를 직접 만드는 순서"].firstMatch.tap()
+        shot("k3-linked")
+        app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
+            .first { $0.frame.width > 200 }?.tap()
+        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 30), "단축어 앱이 열려야 한다")
+        Thread.sleep(forTimeInterval: 5)
+        shot("k4-shortcuts")
     }
 
     private func tapRow(_ name: String) {
@@ -290,7 +321,7 @@ final class BudgetUITests: XCTestCase {
     }
 
     /// 버튼을 눌러 뜬 확인 버튼의 위치를 재고, 바깥을 눌러 닫는다.
-    private func ask(_ name: String, then confirm: String, picture: String) {
+    private func ask(_ name: String, then confirm: String, picture: String, below: Bool = false) {
         let button = app.buttons[name].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 5), name)
         for _ in 0..<4 where !button.isHittable { app.swipeUp() }
@@ -304,9 +335,13 @@ final class BudgetUITests: XCTestCase {
         }
         shot(picture)
         guard let shown else { return XCTFail("\(name): 확인 창이 뜨지 않음") }
-        let gap = max(from.minY - shown.maxY, shown.minY - from.maxY)
-        print("RESULT \(name) 누른 곳 \(from) 확인 버튼 \(shown) 사이 \(gap)")
-        XCTAssertLessThan(gap, 120, "\(name): 확인 창이 누른 버튼에서 멀다")
+        let gap = below ? shown.minY - from.maxY : from.minY - shown.maxY
+        print("RESULT \(name) 누른 곳 \(from) 확인 버튼 \(shown) \(below ? "아래" : "위")로 \(gap)")
+        XCTAssertGreaterThanOrEqual(gap, -1, "\(name): 확인 창이 \(below ? "아래" : "위")에 뜨지 않음")
+        let phone = app.frame
+        XCTAssertEqual(shown.midX, phone.midX, accuracy: 6, "\(name): 확인 창이 가운데에 있지 않음")
+        XCTAssertGreaterThan(shown.width, phone.width - 80, "\(name): 확인 창이 양옆에 맞지 않음")
+        XCTAssertLessThan(gap, below ? 150 : 60, "\(name): 확인 창이 누른 버튼에서 멀다")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         for _ in 0..<10 where same.count > (name == confirm ? 1 : 0) { Thread.sleep(forTimeInterval: 0.5) }
     }

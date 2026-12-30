@@ -50,8 +50,35 @@ struct AutoResult: Equatable {
     var note: String
 }
 
+extension Account {
+    func isLinked(_ app: String) -> Bool { apps?.contains(app) == true }
+}
+
 extension LedgerData {
     private static let nearby: TimeInterval = 10 * 60
+
+    // MARK: 알림을 보낸 앱
+
+    /// 앱을 카드·통장 하나에 잇는다. nil 이면 이은 것을 끊고 다시 물어본다.
+    mutating func link(app: String, to id: UUID?) {
+        for i in accounts.indices {
+            accounts[i].apps?.removeAll { $0 == app }
+            if accounts[i].apps?.isEmpty == true { accounts[i].apps = nil }
+        }
+        newApps.removeAll { $0 == app }
+        if let index = accounts.firstIndex(where: { $0.id == id }) {
+            accounts[index].apps = (accounts[index].apps ?? []) + [app]
+        } else { newApps.append(app) }
+    }
+
+    /// 어느 앱의 알림인지 알면 이어 둔 카드·통장으로 기록하고, 처음 보는 앱이면 나중에 고르도록 적어 둔다.
+    mutating func receive(_ raw: String, account name: String? = nil, app: String?, at now: Date = Date()) -> AutoResult {
+        let app = String((app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        let linked = app.isEmpty ? nil : accounts.first { $0.isLinked(app) }
+        let result = receive(raw, account: linked?.name ?? name, at: now)
+        if !app.isEmpty, linked == nil, result.status != .ignored, !newApps.contains(app), newApps.count < 30 { newApps.append(app) }
+        return result
+    }
 
     // MARK: 알림 한 개 처리
 
