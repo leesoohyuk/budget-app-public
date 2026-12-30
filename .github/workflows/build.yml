@@ -31,14 +31,14 @@ jobs:
         run: |
           mkdir -p q/Sources/Budget q/Tests/BudgetTests
           cp Shared/{LedgerModels,EntryType,CategoryGuess,BudgetEngine,PaymentParser,AutoRecorder,Voucher,LedgerFile}.swift App/DemoData.swift q/Sources/Budget/
-          cp Tests/{AutoRecorder,BudgetEngine,Allowance,NoticeType}Tests.swift q/Tests/BudgetTests/
+          cp Tests/{AutoRecorder,BudgetEngine,Allowance,NoticeType,Abuse}Tests.swift q/Tests/BudgetTests/
           sed -i 's/, .completeFileProtectionUntilFirstUserAuthentication//' q/Sources/Budget/LedgerFile.swift
           cat > q/Package.swift <<'SW'
           // swift-tools-version:5.9
           import PackageDescription
           let package = Package(name: "Budget", targets: [.target(name: "Budget"), .testTarget(name: "BudgetTests", dependencies: ["Budget"])])
           SW
-          cd q && swift --version && swift test 2>&1 | grep -E "error|Executed|Fatal" | sort -u
+          cd q && swift --version && swift test 2>&1 | grep -E "error|Executed|Fatal|crash|RESULT" | sort -u
           test ${PIPESTATUS[0]} = 0
   build:
     if: ${{ !inputs.quick }}
