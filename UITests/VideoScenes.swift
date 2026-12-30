@@ -625,7 +625,7 @@ final class VideoScenes: XCTestCase {
         say("받을 앱을 고르는 메뉴입니다. 단축어를 누릅니다.", 8)
         for _ in 0..<4 where shortcuts.state != .runningForeground {
             if target.exists { press(target, "단축어") }
-            _ = shortcuts.wait(for: .runningForeground, timeout: 20)
+            _ = shortcuts.wait(for: .runningForeground, timeout: 75)
         }
         let add = shortcuts.buttons["단축어 추가"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 없음")
@@ -633,7 +633,7 @@ final class VideoScenes: XCTestCase {
         press(add, "단축어 추가")
         Thread.sleep(forTimeInterval: 5)
         // 추가 화면이 앞에 남아 있으면 닫는다. 단축어는 이미 들어가 뒤에 열려 있다.
-        if add.exists, shortcuts.buttons["enum"].firstMatch.exists {
+        for _ in 0..<3 where add.exists {
             say("추가됐는데 이 화면이 남아 있으면 ‘취소’로 닫습니다.", 3)
             press(shortcuts.buttons["취소"].firstMatch, "취소")
         }

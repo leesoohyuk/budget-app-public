@@ -322,7 +322,7 @@ final class BudgetUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 10)
             shot("k4-menu")
             if target.exists { target.tap() }
-            _ = shortcuts.wait(for: .runningForeground, timeout: 20)
+            _ = shortcuts.wait(for: .runningForeground, timeout: 75)
         }
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 버튼이 나와야 한다")
         shot("k5-add")
@@ -330,7 +330,7 @@ final class BudgetUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 8)
         shot("k6-added")
         // 추가한 뒤에도 ‘단축어 추가’ 화면이 앞에 남아 있으면 닫는다. 단축어는 이미 들어가 뒤에 열려 있다.
-        if add.exists, shortcuts.buttons["enum"].firstMatch.exists {
+        for _ in 0..<3 where add.exists {
             print("RESULT 추가 화면이 남아 있어 취소로 닫음")
             shortcuts.buttons["취소"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 4)
