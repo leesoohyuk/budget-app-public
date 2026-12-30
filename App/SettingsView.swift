@@ -49,7 +49,12 @@ struct SettingsView: View {
                 }
                 Section("자동 기록") {
                     NavigationLink { ShortcutSetupView() } label: {
-                        LabeledContent("단축어 설정", value: store.data.newApps.isEmpty ? "" : "새 앱 \(store.data.newApps.count)개")
+                        // 빈 값을 넣은 LabeledContent는 이름까지 읽히지 않아, 값이 있을 때만 붙인다.
+                        HStack {
+                            Text("단축어 설정")
+                            Spacer()
+                            if !store.data.newApps.isEmpty { Text("새 앱 \(store.data.newApps.count)개").foregroundStyle(.secondary) }
+                        }
                     }
                     NavigationLink("자동 기록 점검") { ProbeView() }
                 }

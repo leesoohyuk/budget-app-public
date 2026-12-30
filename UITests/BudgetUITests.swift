@@ -396,7 +396,7 @@ final class BudgetUITests: XCTestCase {
         // 가계부가 결제 알림을 보내는 앱인 척한다. 단축어가 받아서 기록해야 한다.
         launch(["-reset", "-demo", "-send-notice"])
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
-        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        if allow.waitForExistence(timeout: 60) { allow.tap() }
         // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
         Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)

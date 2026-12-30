@@ -670,11 +670,16 @@ final class VideoScenes: XCTestCase {
     func test26Automatic() {
         scene("06", "알림이 오면 저절로 기록", ["-reset", "-demo", "-send-notice"])
         let allow = home.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
-        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        if allow.waitForExistence(timeout: 60) { allow.tap() }
         // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
         Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)
-        say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 40)
+        say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 1)
+        for _ in 0..<12 {
+            Thread.sleep(forTimeInterval: 3)
+            let yes = home.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
+            if yes.exists, yes.isHittable { press(yes, "허용") }
+        }
         home.icons["가계부"].firstMatch.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         tab("내역")
