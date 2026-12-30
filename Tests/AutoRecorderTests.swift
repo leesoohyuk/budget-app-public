@@ -467,13 +467,12 @@ final class AutoRecorderTests: XCTestCase {
     }
 
     #if canImport(UIKit)
-    func testShortcutLinkAcceptsOnlyShared() {
-        let id = "0123456789abcdef0123456789abcdef"
-        XCTAssertEqual(ShortcutLink.url(" https://www.icloud.com/shortcuts/\(id)\n")?.absoluteString, "https://www.icloud.com/shortcuts/\(id)")
-        for bad in ["", "http://www.icloud.com/shortcuts/\(id)", "https://example.com/shortcuts/\(id)", "https://www.icloud.com/shortcuts/1",
-                    "https://www.icloud.com:x" + "@example.com/shortcuts/\(id)", "https://www.icloud.com/notes/\(id)", "shortcuts://run-shortcut?name=a"] {
-            XCTAssertNil(ShortcutLink.url(bad), bad)
-        }
+    /// 앱에 든 단축어가 서명된 파일인지, 다른 앱 ID에는 건네주지 않는지 본다.
+    func testShortcutFile() throws {
+        let file = try ShortcutFile.url()
+        XCTAssertEqual(file.lastPathComponent, "결제 알림 기록.shortcut")
+        XCTAssertTrue(try Data(contentsOf: file).starts(with: Data("AEA1".utf8)))
+        XCTAssertThrowsError(try ShortcutFile.url(app: "com.example.other"))
     }
 
     @MainActor

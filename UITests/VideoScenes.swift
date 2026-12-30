@@ -158,7 +158,7 @@ final class VideoScenes: XCTestCase {
     private func notice(_ text: String, expect status: String) {
         let answer = folder.appendingPathComponent("notice.done")
         try? FileManager.default.removeItem(at: answer)
-        log("notice", text)
+        log("notice", text.split(separator: "\n").filter { !$0.hasPrefix("@") }.joined(separator: " "))
         Thread.sleep(forTimeInterval: 1.5)
         try? Data(text.utf8).write(to: folder.appendingPathComponent("notice.txt"), options: .atomic)
         var note = ""
@@ -532,67 +532,81 @@ final class VideoScenes: XCTestCase {
     /// 지우기를 누르고, 바로 옆에 뜬 확인 창을 보여준다. sure 이면 확인을 누르고 아니면 바깥을 눌러 닫는다.
     private func ask(_ name: String, then confirm: String, _ note: String, sure: Bool) {
         let button = app.buttons[name].firstMatch
-        press(button, name)
-        // 뒤에 있는 버튼과 이름이 같을 수 있어, 방금 누른 자리에 있지 않은 것을 고른다.
+        XCTAssertTrue(button.waitForExistence(timeout: 60), "\(name) 없음")
+        for _ in 0..<6 where !button.isHittable { app.swipeUp(velocity: .slow); log("scroll") }
+        // 확인 창의 버튼과 이름이 같을 수 있어, 누르기 전에 자리를 재고 그 자리에 있지 않은 것을 고른다.
         let from = button.frame
+        press(button, name)
         let same = app.buttons.matching(NSPredicate(format: "label == %@", confirm))
-        var shown: XCUIElement?
+        var shown: CGRect?
         for _ in 0..<40 where shown == nil {
             Thread.sleep(forTimeInterval: 0.5)
-            shown = same.allElementsBoundByIndex.first { !$0.frame.isEmpty && abs($0.frame.midY - from.midY) > 5 }
+            shown = same.allElementsBoundByIndex.map(\.frame).first { !$0.isEmpty && abs($0.midY - from.midY) > 5 }
         }
         say(note, 4)
         guard let shown else { return XCTFail("\(name): 확인 창이 뜨지 않음") }
-        if sure { press(shown, confirm) } else {
+        if sure {
+            // 화면을 밀면 창이 닫히므로 찾아 둔 자리를 바로 누른다.
+            log("aim", "\(Int(shown.midX))", "\(Int(shown.midY))", confirm)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: shown.midX, dy: shown.midY)).tap()
+            log("tap", "\(Int(shown.midX))", "\(Int(shown.midY))", confirm)
+            Thread.sleep(forTimeInterval: 1)
+        } else {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
             Thread.sleep(forTimeInterval: 1.5)
         }
     }
 
-    func test21Savings() {
-        scene("01", "‘떼어 둘 돈’을 ‘저축’으로")
-        remaining("500,000원")
-        say("홈의 계산표에 ‘저축’으로 나옵니다.", 4)
-        tab("계획")
-        say("계획 화면도 ‘저축과 한도’로 바꿨습니다.", 4)
-        press(app.buttons["goals"], "저축과 한도")
-        replace("300000", in: "저축")
-        say("금액을 넣는 칸도 ‘저축’입니다. 계산 방법은 그대로입니다.", 4)
-        press("저장")
-        remaining("400,000원")
-    }
-
-    func test22Delete() {
-        scene("02", "지우기를 누른 자리에서 바로 묻기")
+    func test21Delete() {
+        scene("01", "지우기 창을 버튼 바로 위에, 양옆에 맞춰서")
         tab("내역"); pressRow("교통카드")
-        ask("거래 지우기", then: "지우기", "화면 가운데가 아니라 누른 버튼 바로 옆에 뜹니다.", sure: true)
+        ask("거래 지우기", then: "지우기", "누른 버튼 바로 위에 뜨고, 꼬리가 가운데에 있습니다.", sure: true)
         remaining("570,000원")
         tab("내역"); press("선택"); press("모두 선택")
-        ask("지우기", then: "7개 지우기", "여러 개를 지울 때도 누른 버튼 바로 옆에 뜹니다.", sure: true)
+        ask("지우기", then: "7개 지우기", "여러 개를 지울 때도 양옆에 맞춥니다.", sure: true)
         remaining("800,000원")
     }
 
-    func test23Others() {
-        scene("03", "비슷한 확인 창도 모두 같게", ["-reset", "-demo", "-restore"])
+    func test22Others() {
+        scene("02", "다른 확인 창도 모두 같게", ["-reset", "-demo", "-restore"])
         tab("계획"); pressRow("통신비")
         ask("지우기", then: "지우기", "고정 지출과 수입 지우기입니다.", sure: true)
         remaining("600,000원")
         tab("계획"); pressRow("식비")
         ask("분류 지우기", then: "지우기", "분류 지우기입니다. 바깥을 누르면 지우지 않고 닫힙니다.", sure: false)
         press("취소")
-        tab("설정")
-        ask("백업에서 복원", then: "바꾸기", "백업 복원도 같습니다. 영상에서는 파일 고르는 단계를 건너뛰었습니다.", sure: false)
-        press("카드·통장"); pressRow("현금")
+        tab("설정"); press("카드·통장"); pressRow("현금")
         ask("지우기", then: "지우기", "카드와 통장 지우기입니다.", sure: false)
         press("닫기")
         remaining("600,000원")
     }
 
-    func test24Guide() {
-        scene("04", "단축어 안내를 iOS 27에 맞게")
+    func test23Below() {
+        scene("03", "위에 자리가 없을 때만 아래로", ["-reset", "-demo", "-restore", "-no-room-above"])
+        tab("설정")
+        ask("백업에서 복원", then: "바꾸기", "위쪽 자리가 모자란 상황을 일부러 만들었습니다. 이때만 아래에 뜹니다.", sure: false)
+    }
+
+    func test24Setup() {
+        scene("04", "단축어 설정과 앱 연결", ["-reset", "-demo", "-new-app"])
+        say("처음 보는 앱이 결제 알림을 보내면 홈에서 한 번만 묻습니다.", 4)
+        pressRow("새 앱 1개")
+        say("단축어 하나로 여러 앱의 알림을 받고, 어느 카드·통장인지는 여기서 고릅니다.", 5)
+        pressRow("com.example.hanbit")
+        press("다라뱅크")
+        say("연결했습니다. 이제 이 앱의 알림은 모두 다라뱅크로 기록합니다.", 4)
+        notice("@com.example.hanbit\n동네책방에서 7,000원 결제했어요", expect: "기록함")
+        tab("내역")
+        say("알림 글에 은행 이름이 없어도 다라뱅크로 기록했습니다.", 4)
         tab("설정"); pressRow("단축어 설정")
-        say("iOS 27에서는 자동화를 단축어 안에서 만듭니다. 순서를 거기에 맞췄습니다.", 7)
-        app.swipeUp(velocity: .slow)
-        say("하나를 만든 뒤에는 복제해서 앱과 카드·통장만 바꾸면 됩니다.", 6)
+        let button = app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
+            .first { $0.frame.width > 200 }
+        guard let button else { return XCTFail("단축어 설정 버튼 없음") }
+        press(button, "단축어 설정")
+        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 60))
+        // 처음 여는 단축어 앱은 준비에 시간이 걸린다.
+        Thread.sleep(forTimeInterval: 25)
+        say("단축어 앱으로 넘어갔습니다. 받을 주소가 아직 없어 새로 만드는 화면이 열립니다.", 6)
     }
 }

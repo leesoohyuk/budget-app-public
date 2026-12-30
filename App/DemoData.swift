@@ -105,7 +105,10 @@ enum DemoFeed {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard let text = try? String(contentsOf: inbox, encoding: .utf8) else { continue }
                 try? FileManager.default.removeItem(at: inbox)
-                let note = (try? await NoticeRecorder.run(text)) ?? "저장하지 못함"
+                // "@앱 ID" 줄로 시작하면 그 앱이 보낸 알림으로 본다.
+                let parts = text.split(separator: "\n", maxSplits: 1).map(String.init)
+                let app = parts.count == 2 && parts[0].hasPrefix("@") ? String(parts[0].dropFirst()) : nil
+                let note = (try? await NoticeRecorder.run(app == nil ? text : parts[1], app: app)) ?? "저장하지 못함"
                 try? Data(note.utf8).write(to: answer, options: .atomic)
             }
         }

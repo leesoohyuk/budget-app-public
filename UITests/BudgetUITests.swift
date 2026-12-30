@@ -307,10 +307,33 @@ final class BudgetUITests: XCTestCase {
         shot("k3-linked")
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }?.tap()
+        // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
         let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 30), "단축어 앱이 열려야 한다")
         Thread.sleep(forTimeInterval: 5)
-        shot("k4-shortcuts")
+        shot("k4-menu")
+        print("TREE 메뉴\n\(app.debugDescription)")
+        let target = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 30), "메뉴에 단축어 앱이 나와야 한다")
+        target.tap()
+        // 추가 화면이 단축어 앱에 뜨는지 이 앱 위에 뜨는지 모르므로 둘 다 살핀다.
+        let add = NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")
+        var added = false
+        for index in 0..<10 {
+            Thread.sleep(forTimeInterval: 8)
+            shot("k5-add\(index)")
+            print("RESULT \(index) 단축어 앱 상태 \(shortcuts.state.rawValue) 가계부 상태 \(app.state.rawValue)")
+            if added { break }
+            let host = shortcuts.state == .runningForeground ? shortcuts : app
+            let go = host.buttons.matching(add).firstMatch
+            if go.exists {
+                let label = go.label
+                go.tap()
+                print("RESULT 누름 \(label)")
+                added = ["단축어 추가", "Add Shortcut"].contains(label)
+            } else if index == 3, host == app, target.exists { target.tap(); print("RESULT 메뉴 다시 누름") }
+        }
+        print("TREE 끝\n\((shortcuts.state == .runningForeground ? shortcuts : app).debugDescription)")
+        XCTAssertTrue(added, "단축어 추가 버튼이 나와야 한다")
     }
 
     private func tapRow(_ name: String) {
