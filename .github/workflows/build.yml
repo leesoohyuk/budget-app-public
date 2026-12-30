@@ -114,8 +114,15 @@ jobs:
           PY
           ID=$(xcrun simctl list devices available -j | python3 pick.py)
           echo "SIM=$ID" >> "$GITHUB_ENV"
+          # 단축어 앱과 허용 창도 실제 폰처럼 한국어로 뜨게 한다.
+          case "$SUITES" in *Shortcut*|*VideoScenes*)
+            PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$ID/data/Library/Preferences"; mkdir -p "$PREFS"
+            defaults write "$PREFS/.GlobalPreferences" AppleLanguages -array ko-KR en-US
+            defaults write "$PREFS/.GlobalPreferences" AppleLocale -string ko_KR ;;
+          esac
           xcrun simctl boot "$ID"
           xcrun simctl bootstatus "$ID" | tail -1
+          xcrun simctl spawn "$ID" defaults read -g AppleLanguages || true
           # 켠 직후의 뒷작업이 줄기를 최대 2분 기다린다. 줄지 않아도 테스트는 시작한다.
           for i in 1 2 3 4 5 6 7 8; do
             sleep 15; LOAD=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "밀린 작업 $LOAD"
@@ -129,6 +136,13 @@ jobs:
           NAME=$1; LIMIT=$2; shift 2
           OUT="build/out/$NAME"; mkdir -p "$OUT"
           df -h / | tail -1; memory_pressure | tail -1
+          # 테스트가 파일을 남기면 그 내용으로 가계부 앱의 알림을 보낸다.
+          (while :; do
+             if [ -f /tmp/budget-push.json ]; then
+               mv /tmp/budget-push.json /tmp/budget-sent.json
+               xcrun simctl push "$SIM" com.mybudget.app /tmp/budget-sent.json >> "$OUT/push.txt" 2>&1; echo "보냄 $?" >> "$OUT/push.txt"
+             fi; sleep 1; done) &
+          PUSHER=$!
           # 맥이 멈추는 원인을 찾도록 메모리와 바쁜 프로그램을 적는다.
           (while :; do date +%T; memory_pressure | tail -1; sysctl vm.swapusage
              top -l 2 -s 1 -n 6 -o cpu -stats command,cpu,mem | tail -6; top -l 1 -n 5 -o mem -stats command,mem | tail -5
@@ -144,7 +158,7 @@ jobs:
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
           CODE=$?
-          kill $MONITOR; tail -120 "$OUT/mac.txt"
+          kill $MONITOR $PUSHER; tail -120 "$OUT/mac.txt"
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
           [ $CODE = 142 ] && { echo "제한 시간을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
           limit 120 xcrun xcresulttool export attachments --path "$OUT.xcresult" --output-path "$OUT/shots" > /dev/null

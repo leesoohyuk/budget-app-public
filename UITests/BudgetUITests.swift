@@ -394,12 +394,13 @@ final class BudgetUITests: XCTestCase {
         shot("k8-done")
 
         // 가계부가 결제 알림을 보내는 앱인 척한다. 단축어가 받아서 기록해야 한다.
-        launch(["-reset", "-demo", "-send-notice"])
+        launch(["-reset", "-demo", "-ask-notice"])
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
         if allow.waitForExistence(timeout: 60) { allow.tap() }
-        // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
         Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        sendNotice()
         for index in 0..<14 {
             Thread.sleep(forTimeInterval: 3)
             shot("k9-wait\(index)")
@@ -414,6 +415,12 @@ final class BudgetUITests: XCTestCase {
         shot("k10-ledger")
         let recorded = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '동네책방'")).firstMatch
         XCTAssertTrue(recorded.waitForExistence(timeout: 10), "알림이 단축어를 거쳐 기록되어야 한다")
+    }
+
+    /// 맥(run-test.sh)이 이 파일을 보고 가계부 앱의 알림을 가상 아이폰에 보낸다.
+    private func sendNotice() {
+        let payload = #"{"aps":{"alert":{"title":"한빛","body":"동네책방에서 7,000원 결제했어요"},"sound":"default"}}"#
+        XCTAssertNoThrow(try Data(payload.utf8).write(to: URL(fileURLWithPath: "/tmp/budget-push.json"), options: .atomic))
     }
 
     private func tapRow(_ name: String) {

@@ -667,14 +667,20 @@ final class VideoScenes: XCTestCase {
         say("오른쪽 아래 실행을 한 번 누르고, 위에 뜨는 창에서 허용(Allow)을 누릅니다. 설정은 여기까지입니다.", 5)
     }
 
+    /// 맥(run-test.sh)이 이 파일을 보고 가계부 앱의 알림을 가상 아이폰에 보낸다.
+    private func sendNotice() {
+        let payload = #"{"aps":{"alert":{"title":"한빛","body":"동네책방에서 7,000원 결제했어요"},"sound":"default"}}"#
+        XCTAssertNoThrow(try Data(payload.utf8).write(to: URL(fileURLWithPath: "/tmp/budget-push.json"), options: .atomic))
+    }
+
     func test26Automatic() {
-        scene("06", "알림이 오면 저절로 기록", ["-reset", "-demo", "-send-notice"])
+        scene("06", "알림이 오면 저절로 기록", ["-reset", "-demo", "-ask-notice"])
         let allow = home.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
         if allow.waitForExistence(timeout: 60) { allow.tap() }
-        // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
         Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)
-        say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 1)
+        say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 4)
+        sendNotice()
         for _ in 0..<12 {
             Thread.sleep(forTimeInterval: 3)
             let yes = home.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
