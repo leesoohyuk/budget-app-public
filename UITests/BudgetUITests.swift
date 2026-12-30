@@ -309,7 +309,7 @@ final class BudgetUITests: XCTestCase {
             .first { $0.frame.width > 200 }?.tap()
         let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
         XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 30), "단축어 앱이 열려야 한다")
-        Thread.sleep(forTimeInterval: 5)
+        Thread.sleep(forTimeInterval: 20)
         shot("k4-shortcuts")
     }
 

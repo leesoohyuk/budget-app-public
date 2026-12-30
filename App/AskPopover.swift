@@ -28,19 +28,20 @@ struct AskPopover: ViewModifier {
     /// 양옆을 화면에 맞춘다. 줄에서 뜨면 흰 칸 너비, 작은 단추에서 뜨면 아래 단추 줄 너비다.
     private var width: CGFloat { screen.width - (frame.width > 200 ? 40 : 20) }
 
-    private var needed: CGFloat {
+    private var above: Bool {
         #if DEBUG
         // 화면 테스트에서 위쪽 공간이 모자란 경우를 만든다.
-        if ProcessInfo.processInfo.arguments.contains("-no-room-above") { return 10_000 }
+        if ProcessInfo.processInfo.arguments.contains("-no-room-above") { return false }
         #endif
-        return need
+        return Self.opensAbove(button: frame, screen: screen, need: need)
     }
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            // 창의 어느 쪽에 꼬리가 달리는지다. 꼬리가 아래에 있어야 창이 버튼 위에 뜬다.
             .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds),
-                     arrowEdge: Self.opensAbove(button: frame, screen: screen, need: needed) ? .top : .bottom) {
+                     arrowEdge: above ? .bottom : .top) {
                 VStack(spacing: 12) {
                     Text(title).font(.headline).multilineTextAlignment(.center)
                     if let detail {

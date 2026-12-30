@@ -40,7 +40,7 @@ struct ShortcutSetupView: View {
         List {
             Section {
                 Button { open() } label: {
-                    Label("단축어 설정", systemImage: "square.and.arrow.down").fontWeight(.semibold).frame(maxWidth: .infinity)
+                    Text("단축어 설정").fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
