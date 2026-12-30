@@ -23,6 +23,7 @@ struct EntriesView: View {
     @State private var selecting = false
     @State private var picked: Set<UUID> = []
     @State private var pickingCategory = false
+    @State private var pickingType = false
     @State private var confirmDelete = false
     @State private var message: String?
 
@@ -53,6 +54,7 @@ struct EntriesView: View {
             .sheet(isPresented: $pickingCategory) {
                 BulkCategory(count: picked.count) { apply(.category($0), skipped: "입금과 이동에는 분류가 없어") }
             }
+            .sheet(isPresented: $pickingType) { BulkType(count: picked.count) { apply(.type($0)) } }
             .confirmationDialog("고른 거래 \(picked.count)개를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("\(picked.count)개 지우기", role: .destructive) {
                     let ids = picked
@@ -163,15 +165,7 @@ struct EntriesView: View {
     private var actions: some View {
         HStack(spacing: 0) {
             Button { pickingCategory = true } label: { action("분류", "tag") }
-            Menu {
-                ForEach(EntryKind.allCases) { kind in
-                    Section(kind.title) {
-                        ForEach(EntryType.pickable.filter { $0.kind == kind }) { type in
-                            Button(type.title, systemImage: type.symbol) { apply(.type(type)) }
-                        }
-                    }
-                }
-            } label: { action("종류", "arrow.left.arrow.right") }
+            Button { pickingType = true } label: { action("종류", "arrow.left.arrow.right") }
             Menu {
                 ForEach(store.data.accounts) { account in Button(account.name) { apply(.account(account.id), skipped: "상품권 충전은") } }
                 Button("안 정함") { apply(.account(nil), skipped: "상품권 충전은") }
@@ -250,5 +244,48 @@ private struct BulkCategory: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 종류가 많아 메뉴로는 한 화면에 다 안 보여서, 창에 펼쳐 놓는다.
+private struct BulkType: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var choice: EntryType?
+    var count: Int
+    var done: (EntryType) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                ForEach(EntryKind.allCases) { kind in
+                    Section(kind.title) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                            ForEach(EntryType.pickable.filter { $0.kind == kind }) { button($0) }
+                        }
+                    }
+                }
+                Section {} footer: { Text("고른 거래 \(count)개의 종류를 바꿉니다.") }
+            }
+            .navigationTitle("종류 바꾸기")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("바꾸기") { if let choice { dismiss(); done(choice) } }.disabled(choice == nil)
+                }
+            }
+        }
+    }
+
+    private func button(_ type: EntryType) -> some View {
+        Button { choice = type } label: {
+            Label(type.title, systemImage: type.symbol)
+                .font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .foregroundStyle(choice == type ? Color.white : .primary)
+                .background(choice == type ? Color.accentColor : Color(.systemGray5), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(choice == type ? .isSelected : [])
     }
 }

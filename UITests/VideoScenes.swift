@@ -407,6 +407,7 @@ final class VideoScenes: XCTestCase {
         press(app.buttons["종류"].firstMatch, "종류")
         say("종류, 통장, 합계에 넣을지도 한꺼번에 바꿉니다.", 4)
         press(app.buttons["내 통장 이동"].firstMatch, "내 통장 이동")
+        press("바꾸기")
         remaining("750,000원")
         say("두 거래(180,000원과 70,000원)를 이동으로 바꿔서 쓴 돈에서 빠졌습니다.", 4)
         tab("내역"); press("선택"); press("모두 선택")

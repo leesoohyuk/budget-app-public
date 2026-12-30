@@ -224,6 +224,16 @@ final class BudgetUITests: XCTestCase {
         app.buttons["모두 보기"].firstMatch.tap()
         app.buttons["선택"].tap()
         app.buttons["모두 선택"].tap()
+        app.buttons["종류"].firstMatch.tap()
+        let move = app.buttons["내 통장 이동"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        XCTAssertTrue(move.isHittable, "밀지 않아도 모든 종류가 보여야 한다")
+        move.tap()
+        shot("s6-type")
+        app.buttons["취소"].tap()
+        app.buttons["완료"].tap()
+        app.buttons["선택"].tap()
+        app.buttons["모두 선택"].tap()
         app.buttons["지우기"].firstMatch.tap()
         let sure = app.buttons["8개 지우기"].firstMatch
         XCTAssertTrue(sure.waitForExistence(timeout: 5))
