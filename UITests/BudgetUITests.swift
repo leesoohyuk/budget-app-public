@@ -379,9 +379,11 @@ final class BudgetUITests: XCTestCase {
         XCTAssertFalse(off.exists, "자동화가 켜져야 한다")
         // 한 번 실행하고, 물어보면 허락한다.
         step(shortcuts.buttons["재생"].firstMatch, "8run")
-        for index in 0..<4 {
-            let yes = shortcuts.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
-            guard yes.waitForExistence(timeout: 6), yes.isHittable else { break }
+        // 허락을 묻는 창은 단축어 앱이 아니라 아이폰이 화면 위에 띄운다.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for index in 0..<2 {
+            let yes = springboard.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
+            guard yes.waitForExistence(timeout: 25), yes.isHittable else { break }
             print("RESULT 물음에 답함 \(yes.label)")
             yes.tap()
             Thread.sleep(forTimeInterval: 3)
@@ -393,9 +395,10 @@ final class BudgetUITests: XCTestCase {
 
         // 가계부가 결제 알림을 보내는 앱인 척한다. 단축어가 받아서 기록해야 한다.
         launch(["-reset", "-demo", "-send-notice"])
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
-        if allow.waitForExistence(timeout: 8) { allow.tap() }
+        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
+        Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)
         for index in 0..<14 {
             Thread.sleep(forTimeInterval: 3)

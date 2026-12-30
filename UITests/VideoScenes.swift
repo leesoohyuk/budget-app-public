@@ -659,18 +659,20 @@ final class VideoScenes: XCTestCase {
         say("‘알림을 수신할 때’ 옆의 화살표를 누르고 토글을 켭니다.", 5)
         XCTAssertFalse(shortcuts.staticTexts["자동화가 꺼져 있음"].exists, "자동화가 꺼져 있음")
         press(shortcuts.buttons["재생"].firstMatch, "실행")
-        for _ in 0..<4 {
-            let yes = shortcuts.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
-            guard yes.waitForExistence(timeout: 6), yes.isHittable else { break }
+        for _ in 0..<2 {
+            let yes = home.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
+            guard yes.waitForExistence(timeout: 25), yes.isHittable else { break }
             press(yes, yes.label)
         }
-        say("오른쪽 아래 실행을 한 번 누르고, 물어보면 확인합니다. 설정은 여기까지입니다.", 5)
+        say("오른쪽 아래 실행을 한 번 누르고, 위에 뜨는 창에서 허용(Allow)을 누릅니다. 설정은 여기까지입니다.", 5)
     }
 
     func test26Automatic() {
         scene("06", "알림이 오면 저절로 기록", ["-reset", "-demo", "-send-notice"])
         let allow = home.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        // 바로 나가면 앱이 멈춰 알림을 예약하지 못한다.
+        Thread.sleep(forTimeInterval: 5)
         XCUIDevice.shared.press(.home)
         say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 40)
         home.icons["가계부"].firstMatch.tap()
