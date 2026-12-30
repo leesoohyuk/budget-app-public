@@ -157,7 +157,7 @@ jobs:
           limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
             -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
+            -test-timeouts-enabled YES -default-test-execution-time-allowance ${ALLOWANCE:-420} -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
           CODE=$?
           kill $MONITOR $PUSHER; tail -120 "$OUT/mac.txt"
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
