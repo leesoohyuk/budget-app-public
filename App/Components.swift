@@ -149,7 +149,7 @@ struct EntryRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(signed).monospacedDigit()
+                Text(signed).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(entry.kind.isIncoming && counted ? Color.green : .primary)
                 if !counted && entry.kind != .transfer {
                     Text("합계 제외").font(.caption).foregroundStyle(.secondary)
@@ -182,6 +182,40 @@ struct EntryRow: View {
         return [plan ?? (spending ? category?.name ?? "미분류" : nil), account, entry.face.map { "상품권 " + won($0) },
                 entry.isAuto == true ? "자동" : nil].compactMap { $0 }.joined(separator: " · ")
     }
+}
+
+/// 저장하지 못한 이유를 알린다. 입력창이 열려 있으면 그 창 위에 띄운다.
+/// 뒤 화면에서 띄우면 입력창이 닫혀 쓰던 내용이 사라진다.
+struct ProblemAlert: ViewModifier {
+    @Environment(LedgerStore.self) private var store
+    /// 입력창이면 그 창의 이름표.
+    var sheet: UUID?
+
+    func body(content: Content) -> some View {
+        content.alert("확인해 주세요", isPresented: Binding(
+            get: { store.problem != nil && store.openSheets.last == sheet }, set: { if !$0 { store.problem = nil } })) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(store.problem ?? "") }
+    }
+}
+
+private struct EditorSheet: ViewModifier {
+    @Environment(LedgerStore.self) private var store
+    @State private var id = UUID()
+    var changed: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .interactiveDismissDisabled(changed)
+            .modifier(ProblemAlert(sheet: id))
+            .onAppear { if !store.openSheets.contains(id) { store.openSheets.append(id) } }
+            .onDisappear { store.openSheets.removeAll { $0 == id } }
+    }
+}
+
+extension View {
+    /// 고친 내용이 있으면 아래로 밀어도 닫히지 않는다. 그만두려면 취소를 누른다.
+    func editorSheet(changed: Bool = false) -> some View { modifier(EditorSheet(changed: changed)) }
 }
 
 extension Date {

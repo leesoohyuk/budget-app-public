@@ -11,6 +11,8 @@ final class LedgerStore {
 
     private(set) var data = LedgerData.starter()
     var problem: String?
+    /// 지금 열려 있는 입력창. 맨 위 창이 문제를 알린다.
+    var openSheets: [UUID] = []
     /// 기존 파일을 읽지 못한 동안에는 덮어쓰지 않는다.
     private var canSave = false
     private let url: URL

@@ -105,6 +105,7 @@ struct InboxDetail: View {
                     } footer: { Text("‘카드값이에요’를 누르면 이 통장에서 나가는 ‘\(item.merchant)’ 출금을 제외하는 규칙이 생깁니다. 설정의 예외 규칙에서 지울 수 있습니다.") }
                 }
             }
+            .editorSheet()
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }

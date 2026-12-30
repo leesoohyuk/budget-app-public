@@ -225,6 +225,7 @@ struct AccountEditor: View {
                     }
                 }
             }
+            .editorSheet(changed: isNew ? !account.name.isEmpty : store.data.account(account.id) != account)
             .navigationTitle(isNew ? "카드·통장 추가" : "카드·통장")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -324,6 +325,7 @@ struct RuleEditor: View {
                     .pickerStyle(.inline).labelsHidden()
                 }
             }
+            .editorSheet(changed: rule.isValid && !store.data.rules.contains(rule))
             .navigationTitle("예외 규칙")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

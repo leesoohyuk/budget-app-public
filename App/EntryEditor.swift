@@ -7,6 +7,7 @@ struct EntryEditor: View {
     @State private var pickedCategory: Bool
     @State private var confirmDelete = false
     private let isNew: Bool
+    private let opened: LedgerEntry
     private let original: LedgerEntry?
     /// 확인함에서 열었으면 저장할 때 그 항목을 지운다.
     private let inboxID: UUID?
@@ -22,7 +23,8 @@ struct EntryEditor: View {
             entry?.face = nil
         }
         _pickedCategory = State(initialValue: entry?.categoryID != nil)
-        _draft = State(initialValue: entry ?? LedgerEntry(date: Date(), kind: .expense, amount: 0, merchant: ""))
+        opened = entry ?? LedgerEntry(date: Date(), kind: .expense, amount: 0, merchant: "")
+        _draft = State(initialValue: opened)
     }
 
     var body: some View {
@@ -99,6 +101,7 @@ struct EntryEditor: View {
                         }
                 }
             }
+            .editorSheet(changed: edited)
             .navigationTitle(isNew ? "거래 추가" : "거래 고치기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -114,6 +117,12 @@ struct EntryEditor: View {
                 }
             }
         }
+    }
+
+    /// 화면을 다시 그리면 새 거래의 처음 값이 새로 만들어지므로 id와 날짜는 비교하지 않는다.
+    private var edited: Bool {
+        guard isNew, inboxID == nil else { return draft != opened }
+        return draft.amount != 0 || !draft.merchant.isEmpty || !draft.memo.isEmpty || pickedCategory || draft.trade != opened.trade
     }
 
     /// 충전은 상품권이 있을 때만, 충전 취소는 이미 그런 거래일 때만 보인다.

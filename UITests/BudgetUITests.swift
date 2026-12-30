@@ -314,15 +314,15 @@ final class BudgetUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }?.tap()
         // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
-        let target = app.cells.matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
-        XCTAssertTrue(target.waitForExistence(timeout: 30), "메뉴에 단축어 앱이 나와야 한다")
         let add = shortcuts.buttons.matching(NSPredicate(format: "label IN {'단축어 추가', 'Add Shortcut'}")).firstMatch
-        // 메뉴가 다 뜨기 전에 누르면 무시되므로 기다렸다가 누르고, 안 열리면 다시 누른다.
-        for _ in 0..<4 where shortcuts.state != .runningForeground {
-            Thread.sleep(forTimeInterval: 10)
+        // 메뉴의 내용을 물어보면 가상 아이폰이 몇 분씩 답하지 않는다. 늘 같은 자리에 뜨므로 자리로 누른다.
+        // 여러 번 누르면 추가 화면이 겹치므로 한참 기다려도 안 열릴 때만 다시 누른다.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<3 where shortcuts.state != .runningForeground {
+            Thread.sleep(forTimeInterval: 25)
             shot("k4-menu")
-            if target.exists { target.tap() }
-            _ = shortcuts.wait(for: .runningForeground, timeout: 75)
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.175, dy: 0.785)).tap()
+            _ = shortcuts.wait(for: .runningForeground, timeout: 240)
         }
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 버튼이 나와야 한다")
         shot("k5-add")
@@ -380,7 +380,6 @@ final class BudgetUITests: XCTestCase {
         // 한 번 실행하고, 물어보면 허락한다.
         step(shortcuts.buttons["재생"].firstMatch, "8run")
         // 허락을 묻는 창은 단축어 앱이 아니라 아이폰이 화면 위에 띄운다.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for index in 0..<2 {
             let yes = springboard.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
             guard yes.waitForExistence(timeout: 25), yes.isHittable else { break }

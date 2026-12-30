@@ -162,6 +162,7 @@ struct PlanEditor: View {
                         }
                 }
             }
+            .editorSheet(changed: isNew ? item.amount != 0 || !trimmedName.isEmpty : edited)
             .navigationTitle(kind == .income ? "수입" : "고정 지출")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -175,6 +176,11 @@ struct PlanEditor: View {
     }
 
     private var trimmedName: String { item.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var edited: Bool {
+        guard let saved = (store.data.incomes + store.data.fixed).first(where: { $0.id == item.id }) else { return true }
+        return item != saved || hasEnd != (saved.end != nil) || (hasEnd && saved.end != end)
+    }
 
     private func save() {
         var next = item
@@ -197,6 +203,9 @@ struct GoalsEditor: View {
     @State private var savings = 0
     @State private var daily = 0
     @State private var weekly = 0
+    @State private var loaded = false
+
+    private var saved: [Int] { [store.data.settings.savings, store.data.settings.dailyBudget, store.data.settings.weeklyBudget] }
 
     var body: some View {
         NavigationStack {
@@ -220,6 +229,7 @@ struct GoalsEditor: View {
                     Text("0원이면 제한이 없습니다. 위에서 계산한 금액보다 작게 정했을 때만 한도를 따릅니다.")
                 }
             }
+            .editorSheet(changed: loaded && [savings, daily, weekly] != saved)
             .navigationTitle("저축과 한도")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -235,6 +245,7 @@ struct GoalsEditor: View {
                 savings = store.data.settings.savings
                 daily = store.data.settings.dailyBudget
                 weekly = store.data.settings.weeklyBudget
+                loaded = true
             }
         }
     }
@@ -315,6 +326,7 @@ struct CategoryEditor: View {
                         }
                 }
             }
+            .editorSheet(changed: isNew ? !trimmedName.isEmpty : store.data.categories.first { $0.id == item.id } != item)
             .navigationTitle("분류")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

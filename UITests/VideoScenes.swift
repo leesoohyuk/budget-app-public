@@ -620,12 +620,14 @@ final class VideoScenes: XCTestCase {
             .first { $0.frame.width > 200 }
         guard let button else { return XCTFail("단축어 설정 버튼 없음") }
         press(button, "단축어 설정")
-        let target = app.cells.matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
-        XCTAssertTrue(target.waitForExistence(timeout: 40), "메뉴 없음")
+        // 메뉴의 내용을 물어보면 가상 아이폰이 몇 분씩 답하지 않는다. 늘 같은 자리에 뜨므로 자리로 누른다.
+        Thread.sleep(forTimeInterval: 20)
         say("받을 앱을 고르는 메뉴입니다. 단축어를 누릅니다.", 8)
-        for _ in 0..<4 where shortcuts.state != .runningForeground {
-            if target.exists { press(target, "단축어") }
-            _ = shortcuts.wait(for: .runningForeground, timeout: 75)
+        for _ in 0..<3 where shortcuts.state != .runningForeground {
+            log("aim", "77", "750", "단축어")
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.175, dy: 0.785)).tap()
+            log("tap", "77", "750", "단축어")
+            _ = shortcuts.wait(for: .runningForeground, timeout: 240)
         }
         let add = shortcuts.buttons["단축어 추가"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 없음")

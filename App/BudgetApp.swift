@@ -92,10 +92,7 @@ struct RootView: View {
             default: break
             }
         }
-        .alert("확인해 주세요", isPresented: Binding(
-            get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) {
-            Button("확인", role: .cancel) {}
-        } message: { Text(store.problem ?? "") }
+        .modifier(ProblemAlert())
     }
 
     private func unlock() {
