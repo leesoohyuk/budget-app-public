@@ -261,7 +261,9 @@ final class BudgetUITests: XCTestCase {
         amount.tap(); amount.typeText("5500")
         let merchant = app.textFields["merchant"]
         merchant.tap(); merchant.typeText("Cafe")
-        XCTAssertFalse(app.staticTexts["고정 지출"].exists)
+        // 뒤에 있는 홈과 계획 화면에도 "고정 지출" 글자가 있어서, 고르는 칸(버튼)만 찾는다.
+        XCTAssertFalse(app.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@ AND NOT label CONTAINS %@", "고정 지출", "추가")).firstMatch.exists)
         shot("b-editor")
         app.buttons["save"].tap()
         XCTAssertEqual(label("remaining"), "994,500원")
