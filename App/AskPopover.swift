@@ -62,6 +62,21 @@ struct AskPopover: ViewModifier {
     }
 }
 
+/// 줄 가운데에 놓는 지우기 버튼. 줄 전체를 차지해서 말풍선 꼬리가 글자를 가리킨다.
+struct DeleteRow: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(role: .destructive, action: action) { Text(title).frame(maxWidth: .infinity) }
+    }
+}
+
 extension View {
     func ask(_ title: String, detail: String? = nil, confirm: String = "지우기", isPresented: Binding<Bool>,
              action: @escaping () -> Void) -> some View {

@@ -34,7 +34,9 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("백업 파일 만들기", systemImage: "square.and.arrow.up") { startExport(.json) }
-                    Button("백업에서 복원", systemImage: "arrow.counterclockwise") { startImport() }
+                    Button { startImport() } label: {
+                        Label("백업에서 복원", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity, alignment: .leading)
+                    }
                         .ask("지금 기록을 백업으로 바꿀까요?", detail: "지금 있는 거래와 설정이 모두 백업 내용으로 바뀝니다.",
                              confirm: "바꾸기", isPresented: $confirmRestore) { restore() }
                     Button("엑셀용 CSV 내보내기", systemImage: "tablecells") { startExport(.commaSeparatedText) }
@@ -211,7 +213,7 @@ struct AccountEditor: View {
                 }
                 if !isNew {
                     Section {
-                        Button("지우기", role: .destructive) { confirmDelete = true }
+                        DeleteRow("지우기") { confirmDelete = true }
                             .ask("이 카드·통장을 지울까요?", detail: "이 카드·통장의 예외 규칙도 지워지고, 거래는 남습니다.", isPresented: $confirmDelete) {
                                 if store.update({ $0.removeAccount(account.id) }) { dismiss() }
                             }

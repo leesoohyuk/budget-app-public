@@ -92,7 +92,7 @@ struct EntryEditor: View {
                     }
                 }
                 if !isNew {
-                    Button("거래 지우기", role: .destructive) { confirmDelete = true }
+                    DeleteRow("거래 지우기") { confirmDelete = true }
                         .ask("이 거래를 지울까요?", isPresented: $confirmDelete) {
                             store.update { data in data.entries.removeAll { $0.id == draft.id } }
                             dismiss()

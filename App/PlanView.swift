@@ -155,7 +155,7 @@ struct PlanEditor: View {
                     if item.repeats && item.day > 28 { Text("그 날이 없는 달은 말일로 계산합니다.") }
                 }
                 if !isNew {
-                    Button("지우기", role: .destructive) { confirmDelete = true }
+                    DeleteRow("지우기") { confirmDelete = true }
                         .ask("‘\(item.name)’을 지울까요?", detail: "연결된 거래는 남고 일반 거래로 계산됩니다.", isPresented: $confirmDelete) {
                             store.update { $0.removePlan(item.id) }
                             dismiss()
@@ -308,7 +308,7 @@ struct CategoryEditor: View {
                     }
                 }
                 if !isNew {
-                    Button("분류 지우기", role: .destructive) { confirmDelete = true }
+                    DeleteRow("분류 지우기") { confirmDelete = true }
                         .ask("‘\(item.name)’ 분류를 지울까요?", detail: "이 분류의 거래는 미분류로 남습니다.", isPresented: $confirmDelete) {
                             store.update { $0.removeCategory(item.id) }
                             dismiss()
