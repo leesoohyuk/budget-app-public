@@ -169,12 +169,11 @@ struct EntriesView: View {
             } label: { action("합계", "sum") }
             Button(role: .destructive) { confirmDelete = true } label: { action("지우기", "trash") }
                 .tint(.red)
-                .confirmationDialog("고른 거래 \(picked.count)개를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("\(picked.count)개 지우기", role: .destructive) {
-                        let ids = picked
-                        if store.update({ data in data.entries.removeAll { ids.contains($0.id) } }) { finish() }
-                    }
-                } message: { Text("되돌릴 수 없습니다.") }
+                .ask("고른 거래 \(picked.count)개를 지울까요?", detail: "되돌릴 수 없습니다.", confirm: "\(picked.count)개 지우기",
+                     isPresented: $confirmDelete) {
+                    let ids = picked
+                    if store.update({ data in data.entries.removeAll { ids.contains($0.id) } }) { finish() }
+                }
         }
         .disabled(picked.isEmpty)
         .padding(.vertical, 8).padding(.horizontal, 8)

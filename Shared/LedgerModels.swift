@@ -23,6 +23,8 @@ struct Account: Codable, Equatable, Identifiable {
     var discount: Int?
     /// 알림에서 이 카드·통장을 가리키는 다른 말. 쉼표로 나눈다.
     var keywords: String?
+    /// 이 카드·통장의 알림을 보내는 앱의 ID.
+    var apps: [String]?
 }
 
 enum AllocationMode: String, Codable, CaseIterable, Identifiable {
@@ -185,6 +187,8 @@ struct LedgerData: Codable, Equatable {
     var rules: [ExclusionRule] = []
     var settings = LedgerSettings()
     var inbox: [InboxItem] = []
+    /// 알림은 왔지만 어느 카드·통장인지 아직 고르지 않은 앱.
+    var newApps: [String] = []
 
     static func starter() -> LedgerData {
         LedgerData(
@@ -264,7 +268,8 @@ extension LedgerData {
             entries: try box.decode([LedgerEntry].self, forKey: .entries),
             rules: try box.decode([ExclusionRule].self, forKey: .rules),
             settings: try box.decode(LedgerSettings.self, forKey: .settings),
-            inbox: try box.decodeIfPresent([InboxItem].self, forKey: .inbox) ?? [])
+            inbox: try box.decodeIfPresent([InboxItem].self, forKey: .inbox) ?? [],
+            newApps: try box.decodeIfPresent([String].self, forKey: .newApps) ?? [])
     }
 }
 

@@ -14,6 +14,9 @@ struct RecordPaymentIntent: LiveActivityIntent {
     @Parameter(title: "알림 내용")
     var text: String
 
+    @Parameter(title: "보낸 앱", description: "알림의 앱 ID입니다. 가계부에서 어느 카드·통장인지 고릅니다.")
+    var app: String?
+
     @Parameter(title: "카드·통장", optionsProvider: AccountNames())
     var account: String?
 
@@ -22,6 +25,7 @@ struct RecordPaymentIntent: LiveActivityIntent {
 
     static var parameterSummary: some ParameterSummary {
         Summary("\(\.$text) 기록") {
+            \.$app
             \.$account
             \.$hideAfter
         }
@@ -29,7 +33,7 @@ struct RecordPaymentIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let message = try await NoticeRecorder.run(text, account: account, hideAfter: hideAfter)
+        let message = try await NoticeRecorder.run(text, account: account, app: app, hideAfter: hideAfter)
         return .result(value: message)
     }
 }
@@ -52,7 +56,7 @@ enum NoticeError: LocalizedError {
 enum NoticeRecorder {
     /// pretend 이면 가계부를 바꾸지 않고 표시만 시험한다.
     @discardableResult
-    static func run(_ text: String, account: String? = nil, hideAfter: Int = 0, pretend: Bool = false) async throws -> String {
+    static func run(_ text: String, account: String? = nil, app: String? = nil, hideAfter: Int = 0, pretend: Bool = false) async throws -> String {
         let store = LedgerStore.shared
         store.reloadIfNeeded()
         let now = Date()
@@ -63,13 +67,13 @@ enum NoticeRecorder {
         let before = store.engine.summary(at: now)
 
         var next = store.data
-        let result = next.receive(text, account: account, at: now)
+        let result = next.receive(text, account: account, app: app, at: now)
         if !pretend, next != store.data, !store.update({ $0 = next }) { throw NoticeError.notSaved }
         let after = BudgetEngine(data: next).summary(at: now)
 
         let parsed = PaymentParser.parse(
             text, accountNames: next.accounts.flatMap(\.aliases),
-            fromWallet: next.accounts.contains { $0.role == .wallet && $0.name == account })
+            fromWallet: next.accounts.contains { $0.role == .wallet && ($0.name == account || app.map($0.isLinked) == true) })
         let record = ProbeRecord(
             date: now, raw: result.status == .ignored ? PaymentParser.masked(text)
                 : parsed.amount == nil ? PaymentParser.maskedCodes(text) : text, amount: parsed.amount, kind: parsed.kind,

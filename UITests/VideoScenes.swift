@@ -495,7 +495,7 @@ final class VideoScenes: XCTestCase {
         say("앱 잠금을 켜면 이 화면이 먼저 나옵니다. Face ID는 가상 아이폰에서 보여 줄 수 없습니다.", 5)
         launch(["-reset", "-demo", "-expiring"])
         say("7일 만료가 가까우면 홈에 안내가 나옵니다.", 4)
-        tab("설정"); app.swipeUp(); press("자동 기록 켜는 법")
+        tab("설정"); app.swipeUp(); pressRow("단축어 설정")
         say("단축어를 만드는 안내입니다. 따라 할 수 있을지 봐 주세요.", 5)
         app.swipeUp(velocity: .slow)
         say("앱마다 한 번씩 해야 합니다.", 4)
@@ -590,7 +590,7 @@ final class VideoScenes: XCTestCase {
 
     func test24Guide() {
         scene("04", "단축어 안내를 iOS 27에 맞게")
-        tab("설정"); press("자동 기록 켜는 법")
+        tab("설정"); pressRow("단축어 설정")
         say("iOS 27에서는 자동화를 단축어 안에서 만듭니다. 순서를 거기에 맞췄습니다.", 7)
         app.swipeUp(velocity: .slow)
         say("하나를 만든 뒤에는 복제해서 앱과 카드·통장만 바꾸면 됩니다.", 6)

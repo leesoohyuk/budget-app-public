@@ -431,7 +431,58 @@ final class AutoRecorderTests: XCTestCase {
         XCTAssertEqual(old.version, LedgerData.currentVersion)
     }
 
+    /// 단축어 하나로 여러 앱의 알림을 받아도, 앱을 이어 두면 이름이 없는 알림도 맞는 통장으로 간다.
+    func testNoticeAppLinksToAccount() throws {
+        var data = LedgerData.starter()
+        let first = data.accounts[0].id, second = data.accounts[1].id, voucher = data.accounts[3].id
+        _ = data.receive("동네책방에서 1,000원 결제했어요", app: "com.example.a")
+        XCTAssertNil(data.entries.last?.accountID)
+        XCTAssertEqual(data.newApps, ["com.example.a"])
+        _ = data.receive("(광고) 할인 쿠폰 도착", app: "com.example.ad")
+        XCTAssertEqual(data.newApps, ["com.example.a"], "결제 알림이 아닌 앱은 묻지 않는다")
+
+        data.link(app: "com.example.a", to: first)
+        XCTAssertTrue(data.newApps.isEmpty)
+        _ = data.receive("동네빵집에서 2,000원 결제했어요", account: data.accounts[1].name, app: "com.example.a")
+        XCTAssertEqual(data.entries.last?.accountID, first, "이어 둔 앱이 먼저다")
+
+        data.link(app: "com.example.a", to: second)
+        XCTAssertNil(data.accounts[0].apps, "앱 하나는 카드·통장 하나에만 잇는다")
+        _ = data.receive("동네꽃집에서 3,000원 결제했어요", app: "com.example.a")
+        XCTAssertEqual(data.entries.last?.accountID, second)
+
+        data.link(app: "com.example.v", to: voucher)
+        _ = data.receive("100,000원 충전 완료", app: "com.example.v")
+        XCTAssertEqual(data.voucherBalance(voucher).face, 100_000, "글에 상품권 이름이 없어도 충전으로 안다")
+
+        XCTAssertEqual(try LedgerFile.decode(try LedgerFile.encode(data)), data, "백업에도 남는다")
+        data.removeAccount(second)
+        _ = data.receive("동네시장에서 4,000원 결제했어요", app: "com.example.a")
+        XCTAssertEqual(data.newApps, ["com.example.a"], "통장을 지우면 다시 묻는다")
+        _ = data.receive("동네식당에서 5,000원 결제했어요", app: "")
+        XCTAssertEqual(data.newApps, ["com.example.a"], "앱을 모르는 알림도 기록한다")
+        XCTAssertEqual(data.entries.last?.amount, 5_000)
+    }
+
     #if canImport(UIKit)
+    func testShortcutLinkAcceptsOnlyShared() {
+        let id = "0123456789abcdef0123456789abcdef"
+        XCTAssertEqual(ShortcutLink.url(" https://www.icloud.com/shortcuts/\(id)\n")?.absoluteString, "https://www.icloud.com/shortcuts/\(id)")
+        for bad in ["", "http://www.icloud.com/shortcuts/\(id)", "https://example.com/shortcuts/\(id)", "https://www.icloud.com/shortcuts/1",
+                    "https://www.icloud.com:x" + "@example.com/shortcuts/\(id)", "https://www.icloud.com/notes/\(id)", "shortcuts://run-shortcut?name=a"] {
+            XCTAssertNil(ShortcutLink.url(bad), bad)
+        }
+    }
+
+    @MainActor
+    func testPopoverSide() {
+        let screen = CGRect(x: 0, y: 60, width: 440, height: 860)
+        func above(_ y: CGFloat) -> Bool {
+            AskPopover.opensAbove(button: CGRect(x: 20, y: y, width: 90, height: 40), screen: screen, need: 190)
+        }
+        XCTAssertTrue(above(700)); XCTAssertTrue(above(250)); XCTAssertFalse(above(200)); XCTAssertFalse(above(100))
+    }
+
     /// 단축어가 부르는 길을 그대로 지나가도 가계부에 한 번만 남는지 본다.
     @MainActor
     func testRecorderWritesSharedLedger() async throws {

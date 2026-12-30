@@ -28,6 +28,13 @@ struct HomeView: View {
                         }
                     } footer: { Text("확인하기 전에는 합계에 들어가지 않습니다.") }
                 }
+                if !store.data.newApps.isEmpty {
+                    Section {
+                        NavigationLink { ShortcutSetupView() } label: {
+                            Label("새 앱 \(store.data.newApps.count)개의 카드·통장 고르기", systemImage: "app.badge")
+                        }
+                    }
+                }
                 if store.data.incomes.isEmpty && summary.extraIncome == 0 {
                     Section {
                         Label("‘계획’에서 이번 달 수입을 넣으면 쓸 수 있는 돈을 계산합니다.", systemImage: "info.circle")

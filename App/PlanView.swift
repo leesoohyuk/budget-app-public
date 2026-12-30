@@ -156,12 +156,10 @@ struct PlanEditor: View {
                 }
                 if !isNew {
                     Button("지우기", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog("‘\(item.name)’을 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button("지우기", role: .destructive) {
-                                store.update { $0.removePlan(item.id) }
-                                dismiss()
-                            }
-                        } message: { Text("연결된 거래는 남고 일반 거래로 계산됩니다.") }
+                        .ask("‘\(item.name)’을 지울까요?", detail: "연결된 거래는 남고 일반 거래로 계산됩니다.", isPresented: $confirmDelete) {
+                            store.update { $0.removePlan(item.id) }
+                            dismiss()
+                        }
                 }
             }
             .navigationTitle(kind == .income ? "수입" : "고정 지출")
@@ -311,12 +309,10 @@ struct CategoryEditor: View {
                 }
                 if !isNew {
                     Button("분류 지우기", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog("‘\(item.name)’ 분류를 지울까요?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button("지우기", role: .destructive) {
-                                store.update { $0.removeCategory(item.id) }
-                                dismiss()
-                            }
-                        } message: { Text("이 분류의 거래는 미분류로 남습니다.") }
+                        .ask("‘\(item.name)’ 분류를 지울까요?", detail: "이 분류의 거래는 미분류로 남습니다.", isPresented: $confirmDelete) {
+                            store.update { $0.removeCategory(item.id) }
+                            dismiss()
+                        }
                 }
             }
             .navigationTitle("분류")
