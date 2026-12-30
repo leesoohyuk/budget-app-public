@@ -388,6 +388,10 @@ final class BudgetUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 3)
             shot("k7-9answer\(index)")
         }
+        // 다 실행되기 전에 나가면 멈춰서, 다음 알림부터 기록되지 않는다.
+        let linked = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '연결됐습니다'")).firstMatch
+        XCTAssertTrue(linked.waitForExistence(timeout: 90), "실행이 끝나야 한다")
+        shot("k7-9linked")
         shortcuts.buttons["BackButton"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 4)
         shot("k8-done")
