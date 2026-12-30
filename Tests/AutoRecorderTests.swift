@@ -467,13 +467,21 @@ final class AutoRecorderTests: XCTestCase {
     }
 
     #if canImport(UIKit)
-    func testShortcutLinkAcceptsOnlyShared() {
-        let id = "0123456789abcdef0123456789abcdef"
-        XCTAssertEqual(ShortcutLink.url(" https://www.icloud.com/shortcuts/\(id)\n")?.absoluteString, "https://www.icloud.com/shortcuts/\(id)")
-        for bad in ["", "http://www.icloud.com/shortcuts/\(id)", "https://example.com/shortcuts/\(id)", "https://www.icloud.com/shortcuts/1",
-                    "https://www.icloud.com:x" + "@example.com/shortcuts/\(id)", "https://www.icloud.com/notes/\(id)", "shortcuts://run-shortcut?name=a"] {
-            XCTAssertNil(ShortcutLink.url(bad), bad)
-        }
+    /// 단축어 파일이 이 앱의 동작을 부르고, 거래 같은 내용은 담지 않는지 본다.
+    func testShortcutFile() throws {
+        let data = try ShortcutFile.plist(app: "com.example.budget")
+        let root = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let action = try XCTUnwrap((root["WFWorkflowActions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(action["WFWorkflowActionIdentifier"] as? String, "com.example.budget.RecordPaymentIntent")
+        let values = try XCTUnwrap(action["WFWorkflowActionParameters"] as? [String: Any])
+        let text = try XCTUnwrap((values["text"] as? [String: Any])?["Value"] as? [String: Any])
+        XCTAssertEqual(text["string"] as? String, "\u{FFFC}\n\u{FFFC}\n\u{FFFC}")
+        XCTAssertEqual((text["attachmentsByRange"] as? [String: Any])?.keys.sorted(), ["{0, 1}", "{2, 1}", "{4, 1}"])
+        XCTAssertEqual((root["WFWorkflowTriggers"] as? [[String: Any]])?.first?["WFTriggerIdentifier"] as? String, "WFNotificationTrigger")
+        XCTAssertTrue(ShortcutSigner.isSigned(Data("AEA1xx".utf8)))
+        XCTAssertFalse(ShortcutSigner.isSigned(Data("<!DOCTYPE html>".utf8)))
+        let form = String(decoding: ShortcutSigner.form(Data("X".utf8), boundary: "b"), as: UTF8.self)
+        XCTAssertTrue(form.hasSuffix("octet-stream\r\n\r\nX\r\n--b--\r\n"), form)
     }
 
     @MainActor

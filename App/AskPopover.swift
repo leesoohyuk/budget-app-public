@@ -37,7 +37,9 @@ struct AskPopover: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
+        // 여기서 읽어 두어야 버튼 자리를 잰 뒤에 너비도 다시 계산한다.
+        let width = width
+        return content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             // 창의 어느 쪽에 꼬리가 달리는지다. 꼬리가 아래에 있어야 창이 버튼 위에 뜬다.
             .popover(isPresented: $isPresented, attachmentAnchor: .rect(.bounds),

@@ -307,10 +307,24 @@ final class BudgetUITests: XCTestCase {
         shot("k3-linked")
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }?.tap()
+        // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
         let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 30), "단축어 앱이 열려야 한다")
-        Thread.sleep(forTimeInterval: 20)
-        shot("k4-shortcuts")
+        Thread.sleep(forTimeInterval: 15)
+        shot("k4-menu")
+        print("TREE 메뉴\n\(app.debugDescription)")
+        let target = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 30), "메뉴에 단축어 앱이 나와야 한다")
+        target.tap()
+        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 60), "단축어 앱이 열려야 한다")
+        for index in 0..<4 {
+            Thread.sleep(forTimeInterval: 12)
+            shot("k5-add\(index)")
+            let go = shortcuts.buttons.matching(NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")).firstMatch
+            if go.exists, go.isHittable { print("RESULT 누름 \(go.label)"); go.tap() }
+        }
+        Thread.sleep(forTimeInterval: 10)
+        shot("k6-added")
+        print("TREE 추가한 뒤\n\(shortcuts.debugDescription)")
     }
 
     private func tapRow(_ name: String) {

@@ -1,31 +1,15 @@
 import SwiftUI
 
-/// 단축어를 받는 주소. 애플의 단축어 공유 주소만 받는다.
-enum ShortcutLink {
-    static let key = "shortcutLink"
-
-    /// 올바른 주소를 열면 단축어 앱이 "이 단축어를 추가할까요?"라고 묻는다.
-    static func url(_ text: String) -> URL? {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https",
-              ["www.icloud.com", "icloud.com"].contains(url.host() ?? ""), url.user() == nil, url.port == nil else { return nil }
-        let parts = url.path().split(separator: "/")
-        guard parts.count == 2, parts[0] == "shortcuts", parts[1].count >= 32,
-              parts[1].allSatisfy({ $0.isHexDigit || $0 == "-" }) else { return nil }
-        return URL(string: "https://www.icloud.com/shortcuts/\(parts[1])")
-    }
-}
-
 /// 단축어를 받고, 알림을 보내는 앱을 카드·통장에 잇는 화면.
 struct ShortcutSetupView: View {
     @Environment(LedgerStore.self) private var store
-    @Environment(\.openURL) private var openURL
-    @AppStorage(ShortcutLink.key) private var link = ""
     @State private var problem = ""
+    @State private var isGetting = false
 
     private let after = [
-        "단축어 앱이 열리면 ‘단축어 추가’를 누릅니다.",
-        "추가한 단축어의 편집 화면에서 ‘자동화’를 켭니다.",
-        "알림을 받을 앱을 모두 고릅니다. 앱이 여러 개여도 단축어는 하나면 됩니다.",
+        "아래에 뜨는 메뉴에서 ‘단축어’를 고릅니다.",
+        "단축어 앱에서 ‘단축어 추가’를 누릅니다.",
+        "알림을 받을 앱을 모두 고르고 자동화를 켭니다. 앱이 여러 개여도 단축어는 하나면 됩니다.",
     ]
     private let manual = [
         "단축어 앱에서 +를 눌러 새 단축어를 만들고, ‘결제 알림 기록’ 동작을 찾아 넣습니다.",
@@ -38,15 +22,6 @@ struct ShortcutSetupView: View {
     var body: some View {
         let linked = store.data.accounts.flatMap { account in (account.apps ?? []).map { (app: $0, account: account) } }
         List {
-            Section {
-                Button { open() } label: {
-                    Text("단축어 설정").fontWeight(.semibold).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                if !problem.isEmpty { Text(problem).foregroundStyle(.secondary) }
-            }
-            if ShortcutLink.url(link) != nil { Section("누른 다음") { numbered(after) } }
             if !store.data.newApps.isEmpty {
                 Section {
                     ForEach(store.data.newApps, id: \.self) { picker($0, nil) }
@@ -54,21 +29,22 @@ struct ShortcutSetupView: View {
                     Text("고르면 다음 알림부터 그 카드·통장으로 기록합니다. 이미 기록한 거래는 ‘내역’에서 바꿀 수 있습니다.")
                 }
             }
+            Section {
+                Button { open() } label: {
+                    Text(isGetting ? "단축어 받는 중…" : "단축어 설정").fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).disabled(isGetting)
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                if !problem.isEmpty { Text(problem).foregroundStyle(.secondary) }
+            } footer: {
+                Text("처음 한 번, 단축어 파일을 외부 서비스 HubSign에 보내 서명받습니다. 파일에는 이 앱의 ID만 있고 거래나 금액은 없습니다.")
+            }
+            Section("누른 다음") { numbered(after) }
             if !linked.isEmpty {
                 Section("연결한 앱") { ForEach(linked, id: \.app) { picker($0.app, $0.account.id) } }
             }
             Section {
                 DisclosureGroup("단축어를 직접 만드는 순서") { numbered(manual) }
-                DisclosureGroup("단축어 주소 바꾸기") {
-                    TextField("https://www.icloud.com/shortcuts/…", text: $link)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("shortcutLink")
-                    if !link.isEmpty, ShortcutLink.url(link) == nil {
-                        Text("단축어 앱에서 복사한 iCloud 링크가 아닙니다.").foregroundStyle(.red)
-                    }
-                }
-            } footer: {
-                Text("직접 만든 단축어를 공유 → ‘iCloud 링크 복사’로 복사해 여기에 넣으면, 다음부터 위의 버튼으로 바로 받을 수 있습니다.")
             }
             Section("알림이 기록되지 않으면") {
                 Text("아이폰 설정 → 알림 → 그 앱에서 알림을 켜고, 미리보기를 ‘항상’이나 ‘잠금 해제 시’로 둡니다.")
@@ -94,11 +70,11 @@ struct ShortcutSetupView: View {
     }
 
     private func open() {
-        let saved = ShortcutLink.url(link)
-        guard let url = saved ?? URL(string: "shortcuts://create-shortcut") else { return }
-        openURL(url) { ok in
-            problem = !ok ? "단축어 앱을 열지 못했습니다. 단축어 앱이 지워졌다면 App Store에서 다시 받아 주세요."
-                : saved == nil ? "아직 받을 단축어가 없어 새로 만드는 화면을 열었습니다. 아래 순서대로 만들어 주세요." : ""
+        problem = ""
+        isGetting = true
+        Task {
+            defer { isGetting = false }
+            do { try ShortcutHandoff.show(await ShortcutSigner.file()) } catch { problem = error.localizedDescription }
         }
     }
 }
