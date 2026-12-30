@@ -204,7 +204,8 @@ extension LedgerData {
                 && Self.sameName($0.merchant, entry.merchant) && abs($0.date.timeIntervalSince(now)) <= Self.nearby
         }) {
             // 상품권 결제의 취소는 상품권 거래로 적으므로, 다른 앱이 알린 것이면 원래 두 번 오는 조합이다.
-            guard layer(same.accountID) != layer(source) else {
+            let shared = same.counting == .exclude && same.accountID != source
+            guard shared || layer(same.accountID) != layer(source) else {
                 return ask(.duplicate, same.id, "조금 전 취소와 같은 취소일 수 있음")
             }
             return AutoResult(status: .recorded, title: same.merchant, amount: same.amount, note: "같은 취소를 두 앱이 알려서 하나로 합침")
@@ -244,6 +245,19 @@ extension LedgerData {
         var probe = entry
         probe.memo = raw
         if let rule = engine.rule(for: probe) {
+            // 합계에서 빼는 통장의 결제를 다른 앱이 먼저 알려 쓴 돈으로 기록했으면, 새로 넣지 않고 그것을 바로잡는다.
+            if rule.action == .exclude, kind == .expense, source != nil, rule.accountID == source,
+               let index = entries.lastIndex(where: {
+                   $0.kind == .expense && $0.isAuto == true && $0.accountID != source && $0.faceValue == entry.faceValue
+                       && !entry.merchant.isEmpty && !$0.merchant.isEmpty && Self.sameName($0.merchant, entry.merchant)
+                       && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+               }) {
+                entries[index].accountID = source
+                entries[index].counting = .exclude
+                entries[index].planID = nil
+                return AutoResult(status: .recorded, title: "합계 제외", amount: entry.amount,
+                                  note: "예외 규칙: 다른 앱이 먼저 알린 같은 결제를 합계에서 제외")
+            }
             switch rule.action {
             case .ignore:
                 return AutoResult(status: .ignored, title: "기록 안 함", amount: entry.amount, note: "예외 규칙으로 기록 안 함")
@@ -300,6 +314,17 @@ extension LedgerData {
                               note: "같은 결제를 두 앱이 알려서 하나로 합침")
         }
 
+        // 합계에서 빼는 통장의 결제를 다른 앱이 한 번 더 알린 것이면 넘어간다.
+        if kind == .expense, !entry.merchant.isEmpty, let index = close.last(where: { index in
+            let other = entries[index]
+            return other.kind == .expense && other.isAuto == true && other.counting == .exclude && other.accountID != source
+                && !other.merchant.isEmpty && Self.sameName(other.merchant, entry.merchant)
+                && rules.contains { $0.action == .exclude && $0.accountID != nil && $0.accountID == other.accountID }
+        }) {
+            return AutoResult(status: .recorded, title: entries[index].merchant, amount: entry.amount,
+                              note: "합계에서 뺀 결제를 다른 앱이 한 번 더 알려서 하나로 합침")
+        }
+
         // 4. 같은 결제를 두 앱이 알렸을 수 있다. 정말 두 번 결제했을 수도 있어 지우지 않고 묻는다.
         if let index = close.last(where: { index in
             let other = entries[index]
@@ -319,13 +344,7 @@ extension LedgerData {
         // 5. 카드값은 결제할 때 이미 셌다.
         if parsed.isCardBill { return ask(.cardBill, nil, "카드값으로 보임") }
 
-        // 6. 내 다른 통장 이름이 나오면 이동일 수 있다.
-        if parsed.isBankMove || kind == .income,
-           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: raw) }) {
-            return ask(.transfer, nil, "내 다른 통장 이름이 있음")
-        }
-
-        // 7. 예정된 수입·고정 지출과 짝짓는다.
+        // 6. 예정된 수입·고정 지출과 이름이 맞으면 짝짓는다. 내 다른 통장에 매달 넣는 돈도 여기에 든다.
         let summary = engine.summary(at: now)
         let waiting = (kind == .income ? summary.incomes : summary.fixed)
             // 취소해서 0원이 된 것은 다시 낼 수 있다.
@@ -336,6 +355,12 @@ extension LedgerData {
             entry.planID = plan.id
             return keep(plan.item.name, kind == .income ? .into : .out, "‘\(plan.item.name)’와 짝지음")
         }
+        // 7. 내 다른 통장 이름이 나오면 이동일 수 있다.
+        if parsed.isBankMove || kind == .income,
+           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: raw) }) {
+            return ask(.transfer, nil, "내 다른 통장 이름이 있음")
+        }
+
         let days: Double = kind == .income ? 5 : 3
         if let plan = waiting.first(where: {
             let gap = abs($0.item.amount - entry.amount)
