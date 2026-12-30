@@ -6,25 +6,26 @@ struct RemainingSnapshot {
     var remaining: Int
     var total: Int
     var dailyLeft: Int?
+    var weeklyLeft: Int?
     /// 수입이 하나도 없으면 금액 대신 안내를 보여준다.
     var isEmpty = false
 
-    init(remaining: Int, total: Int, dailyLeft: Int? = nil, isEmpty: Bool = false) {
+    init(remaining: Int, total: Int, dailyLeft: Int? = nil, weeklyLeft: Int? = nil, isEmpty: Bool = false) {
         self.remaining = remaining
         self.total = total
         self.dailyLeft = dailyLeft
+        self.weeklyLeft = weeklyLeft
         self.isEmpty = isEmpty
     }
 
     init(_ data: LedgerData, at date: Date) {
         let summary = BudgetEngine(data: data).summary(at: date)
-        self.init(remaining: summary.remaining, total: summary.free, dailyLeft: summary.dailyLeft,
+        self.init(remaining: summary.remaining, total: summary.free, dailyLeft: summary.dailyLeft, weeklyLeft: summary.weeklyLeft,
                   isEmpty: summary.income == 0 && summary.spent == 0)
     }
 
-    var dailyText: String? {
-        dailyLeft.map { $0 >= 0 ? "오늘 \(won($0)) 남음" : "오늘 \(won(-$0)) 초과" }
-    }
+    var dailyText: String? { dailyLeft.map { "오늘 " + leftText($0) } }
+    var weeklyText: String? { weeklyLeft.map { "이번 주 " + leftText($0) } }
 }
 
 struct RemainingContent: View {
@@ -71,6 +72,9 @@ struct RemainingContent: View {
                     .contentTransition(.numericText()).privacySensitive()
                 if let daily = snapshot.dailyText {
                     Text(daily).font(.caption2).foregroundStyle(.secondary).privacySensitive()
+                }
+                if family == .systemMedium, let weekly = snapshot.weeklyText {
+                    Text(weekly).font(.caption2).foregroundStyle(.secondary).privacySensitive()
                 }
             } else {
                 Text(snapshot == nil ? "앱을 한 번 열어 주세요" : "수입을 넣어 주세요").font(.caption.bold())

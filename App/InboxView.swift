@@ -33,7 +33,6 @@ extension InboxItem {
 struct InboxView: View {
     @Environment(LedgerStore.self) private var store
     @State private var opened: InboxItem?
-    @State private var pasting = false
 
     var body: some View {
         NavigationStack {
@@ -48,13 +47,9 @@ struct InboxView: View {
                         }
                     } footer: { Text("확인하기 전에는 합계에 들어가지 않습니다.") }
                 }
-                Section {
-                    Button("알림 글 붙여넣기", systemImage: "doc.on.clipboard") { pasting = true }
-                } footer: { Text("자동으로 기록되지 않은 결제 알림의 글을 넣으면 똑같이 처리합니다.") }
             }
             .navigationTitle("확인함")
             .sheet(item: $opened) { InboxDetail(item: $0) }
-            .sheet(isPresented: $pasting) { PasteNotice() }
         }
     }
 
@@ -78,6 +73,7 @@ struct InboxDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var remember = true
     @State private var editing = false
+    @State private var category: UUID?
     var item: InboxItem
 
     var body: some View {
@@ -98,6 +94,11 @@ struct InboxDetail: View {
                     }
                     if item.reason != .balance { Button("직접 고쳐서 기록") { editing = true } }
                 } footer: { Text(help) }
+                if choosesCategory {
+                    Section {
+                        CategoryPicker(selection: $category)
+                    } header: { Text("분류") } footer: { Text("지출로 기록할 때 이 분류로 넣습니다.") }
+                }
                 if store.data.canRemember(item) {
                     Section {
                         Toggle("다음부터 자동으로 제외", isOn: $remember)
@@ -107,10 +108,16 @@ struct InboxDetail: View {
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+            .onAppear { category = store.data.draft(for: item).categoryID }
             .sheet(isPresented: $editing, onDismiss: {
                 if !store.data.inbox.contains(where: { $0.id == item.id }) { dismiss() }
             }) { EntryEditor(entry: store.data.draft(for: item), inboxID: item.id) }
         }
+    }
+
+    /// 지출로 기록할 수 있는 알림만 분류를 고른다. 금액을 모르면 고쳐 쓰는 화면에서 고른다.
+    private var choosesCategory: Bool {
+        item.kind == .expense && item.reason != .balance && store.data.choices(for: item).contains(.record)
     }
 
     private var heading: String { store.data.isChargeCancel(item) ? "원래 충전을 못 찾은 취소" : item.title }
@@ -149,48 +156,6 @@ struct InboxDetail: View {
     }
 
     private func choose(_ choice: InboxChoice) {
-        if store.update({ $0.resolve(item.id, as: choice, remember: remember) }) { dismiss() }
-    }
-}
-
-struct PasteNotice: View {
-    @Environment(LedgerStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var account = ""
-    @State private var result: AutoResult?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("알림 글") {
-                    TextField("알림 글을 붙여넣으세요", text: $text, axis: .vertical)
-                        .lineLimit(4...10).accessibilityIdentifier("notice")
-                }
-                Picker("카드·통장", selection: $account) {
-                    Text("알림 글에서 찾기").tag("")
-                    ForEach(store.data.accounts) { Text($0.name).tag($0.name) }
-                }
-            }
-            .navigationTitle("알림 글 붙여넣기")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("기록") { record() }
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("recordNotice")
-                }
-            }
-            .alert(result.map { [$0.title, $0.amount.map(won)].compactMap { $0 }.joined(separator: " ") } ?? "",
-                   isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } }), presenting: result) { result in
-                Button("확인") { if result.status != .ignored { dismiss() } }
-            } message: { Text($0.note) }
-        }
-    }
-
-    private func record() {
-        var made: AutoResult?
-        if store.update({ made = $0.receive(String(text.prefix(PaymentParser.maxLength)), account: account.isEmpty ? nil : account) }) { result = made }
+        if store.update({ $0.resolve(item.id, as: choice, remember: remember, category: choosesCategory ? .some(category) : .none) }) { dismiss() }
     }
 }

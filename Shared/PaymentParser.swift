@@ -24,6 +24,10 @@ struct ParsedPayment: Equatable {
     var isCharge = false
     /// 상품권 충전을 취소해 충전한 돈을 돌려받음. 상품권으로 한 결제의 취소와 방향이 반대다.
     var isChargeCancel = false
+    /// 결제한 돈의 일부만 돌려받음.
+    var isPartial = false
+    /// 내역에 보일 자세한 종류.
+    var type: EntryType?
     /// 글에 나온 서로 다른 금액 모두.
     var amounts: [Int] = []
     /// 알림에 적힌 결제 뒤 잔액.
@@ -46,80 +50,154 @@ enum PaymentParser {
     }
 
     static func parse(_ raw: String, accountNames: [String] = [], fromWallet: Bool = false) -> ParsedPayment {
-        // "₩5,500"도 "5,500원"처럼 읽는다.
-        let text = raw.precomposedStringWithCanonicalMapping.replacingOccurrences(
+        // "₩5,500"과 "1만 5천원"도 "5,500원"처럼 읽는다.
+        let all = spelledOut(raw.precomposedStringWithCanonicalMapping.replacingOccurrences(
             of: #"(?:₩|￦|KRW) ?([0-9][0-9,]*)(?:\.00)?"#, with: "$1원", options: .regularExpression)
-        func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
+            .replacingOccurrences(of: #"([0-9]) ?KRW"#, with: "$1원", options: .regularExpression))
+        let ignored = ParsedPayment(amount: nil, kind: .ignored)
 
-        if has("(광고)", "[광고]", "실패", "거절", "거부") { return ParsedPayment(amount: nil, kind: .ignored) }
+        if matches(all, #"\(광고\)|\[광고\]|실패|거절|거부|한도 ?초과|잔액 ?부족"#)
+            || matches(all, #"(결제|승인|출금|이체|송금|입금|납부)[^\n]{0,6}(않았|못했|못 했|안 ?됐|안 ?되었)"#) { return ignored }
 
         // 인증번호 알림에도 "결제"나 "이체"가 들어 있을 수 있다. 어떤 경우에도 기록하지 않는다.
-        if has("인증번호", "인증 번호", "인증코드", "본인확인", "본인 확인", "보안코드", "비밀번호", "OTP") {
-            return ParsedPayment(amount: nil, kind: .ignored)
-        }
+        if matches(all, "인증 ?번호|인증 ?코드|본인 ?확인|보안 ?코드|비밀번호|OTP") { return ignored }
+
+        // "결제 완료! 다음에 결제하면 할인"처럼 뒤에 붙은 안내는 떼고 읽는다.
+        let (text, doubtful) = withoutSideNotes(all)
+        func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
 
         let amounts = findAmounts(text)
         let words = actionWords(text)
-        func says(_ list: String...) -> Bool { list.contains { words.contains($0) } }
+        func says(_ pattern: String) -> Bool { matches(words, pattern) }
         // "친구님이 5,000원을 보냈어요"는 받은 돈이다. "회원님이"나 "친구님께"가 있으면 내가 보낸 돈이다.
         let toMe = text.replacingOccurrences(of: #"(회원|고객)님(께|에게|한테)"#, with: "", options: .regularExpression)
-        let sentToMe = matches(toMe, #"님이[^\n]*보냈"#) && !matches(toMe, #"(회원|고객)님이|님께|에게|한테"#)
-        let out = says("결제", "승인", "출금", "보냈", "사용", "송금", "이체")
-        let into = says("입금", "받았") || sentToMe
+        let sentToMe = matches(toMe, #"님이[^\n]*(보냈|송금)"#) && !matches(toMe, #"(회원|고객)님이|님께|에게|한테"#)
+        let store = says("결제|승인|사용|일시불|할부|구매 ?(완료|했)|이용 ?(금액|액|완료|했)|썼")
         let back = has("취소", "환불")
         let charge = says("충전")
-        guard !amounts.isEmpty || out || into || back || charge else { return ParsedPayment(amount: nil, kind: .ignored) }
+        var out = store || says("출금|인출|보냈|보냄|송금|이체|납부|빠져나갔|나갔")
+        var into = says("입금|받았|받음|들어왔|들어옴") || sentToMe
+        var merchant = findMerchant(text, accountNames)
+        var betweenMine = false
 
+        // "내 통장 → 홍길동"은 보낸 돈, "홍길동 → 내 통장"은 받은 돈이다.
+        if !store, !back, out || into, let (from, to) = arrow(text, accountNames) {
+            if from.isEmpty != to.isEmpty {
+                out = from.isEmpty
+                into = !out
+                merchant = from + to
+            } else if from.isEmpty { betweenMine = true }
+        }
+        // 다른 말이 없으면 금액 앞의 +, - 로 방향을 안다.
+        if !out && !into && !back && !charge {
+            into = matches(text, #"\+ ?[0-9][0-9,]* ?원"#)
+            out = !into && matches(text, #"(^|\s)[-−–] ?[0-9][0-9,]* ?원"#)
+        }
+        guard !amounts.isEmpty || out || into || back || charge else { return ignored }
+
+        func unsure() -> ParsedPayment { ParsedPayment(amount: amounts.first, kind: .unknown, merchant: merchant) }
         // 아직 돈이 움직이지 않은 안내. 이미 끝났다는 말이 함께 있으면 확인함으로 보낸다.
         if isPending(text) {
             let done = has("승인", "완료") || matches(text, #"(결제|출금|입금|이체)(했|됐|되었|하였)"#)
-            if !done { return ParsedPayment(amount: amounts.first, kind: .ignored) }
-            return ParsedPayment(amount: amounts.first, kind: .unknown, merchant: findMerchant(text, accountNames))
+            return done ? unsure() : ParsedPayment(amount: amounts.first, kind: .ignored)
         }
-
         // 광고나 설정 안내에도 "결제"와 금액이 함께 나온다. 돈이 움직였다는 말도 있으면 확인함으로 보낸다.
         if isOffer(text) || isSettingChange(text) {
-            guard moved(text) else { return ParsedPayment(amount: amounts.first, kind: .ignored) }
-            return ParsedPayment(amount: amounts.first, kind: .unknown, merchant: findMerchant(text, accountNames))
+            return moved(text) ? unsure() : ParsedPayment(amount: amounts.first, kind: .ignored)
         }
+        if !out && !into && !back && !charge,
+           matches(text, "이벤트|쿠폰|혜택|특가|시세|환율|목표가|주가|상승|하락|추천") { return ignored }
 
-        var result = ParsedPayment(amount: amounts.first, kind: .unknown, merchant: findMerchant(text, accountNames))
+        var result = unsure()
         result.isCharge = charge
         result.isChargeCancel = charge && back && !matches(text, #"(결제|승인|사용|이용)[을를]? ?(취소|환불)"#)
+        result.isPartial = matches(text, #"(부분|일부) ?(결제 ?|승인 ?)?(취소|환불)"#)
         result.amounts = amounts
-        result.balance = firstMatch(text, #"(?:잔액|잔여)[^0-9\n]{0,6}([0-9][0-9,]*) ?원"#)
-            .flatMap { Int($0.replacingOccurrences(of: ",", with: "")) }
+        result.balance = firstMatch(text, #"(?:잔액|잔여)[^0-9\n]{0,6}([0-9][0-9,]*) ?원"#).flatMap(number)
             .flatMap { $0 <= LedgerData.maxAmount ? $0 : nil }
-        // 금액이 없거나 서로 다른 금액이 여럿이면 어느 것이 맞는지 알 수 없다.
-        guard amounts.count == 1 else { return result }
+        if doubtful { return result }
+        // 금액이 여럿이면 "결제금액 13,000원"처럼 무엇인지 적힌 하나를 고른다. 그래도 모르면 사람이 고른다.
+        if amounts.count > 1, !charge, let named = namedAmount(text) { result.amount = named }
+        else if amounts.count != 1 { return result }
 
         if back {
             // "입금 취소"는 환불과 방향이 반대라서 사람이 확인한다.
-            result.kind = into && !has("결제", "승인", "사용", "환불") ? .unknown : .cancel
-        } else if charge || (says("입금") && says("출금")) {
+            guard !into || store || has("환불") else { return result }
+            result.kind = .cancel
+            result.type = !has("취소") ? .refund : !store && says("송금|이체|출금|보냈") ? .moveCancel : .cancel
+        } else if charge || betweenMine || (says("입금") && says("출금")) {
             result.looksLikeTransfer = true
         } else if into && has("결제", "승인") {
             // 낸 돈인지 받은 돈인지 확실하지 않다.
             return result
         } else if into {
             result.kind = .income
+            result.type = has("이자") ? .interest : has("캐시백", "적립금") ? .cashback
+                : sentToMe || has("송금", "보냈", "받았") ? .received : .deposit
         } else if out {
             result.kind = .expense
-            result.isBankMove = !has("결제", "승인", "사용")
-            let named = has("카드대금", "카드값", "결제대금") && has("출금", "이체")
+            result.isBankMove = !store && says("출금|인출|보냈|보냄|송금|이체|납부|나갔")
+            result.type = matches(text, "자동 ?(이체|납부)|정기 ?이체") ? .autopay
+                : !result.isBankMove ? .payment
+                : says("인출") || has("ATM", "현금") ? .cash
+                : says("송금|이체|보냈|보냄") ? .sent : says("납부") ? .autopay : .withdrawal
+            let named = matches(text, "카드 ?대금|카드 ?값|결제 ?대금")
             let card = firstMatch(text.replacingOccurrences(of: "체크카드", with: ""), #"([가-힣A-Za-z]{2,}카드)"#)
-            if named || (result.isBankMove && card != nil) {
+            // 가게 이름이 따로 있으면 체크카드로 결제해 통장에서 빠진 것이다.
+            let bill = result.isBankMove && card != nil && (merchant.isEmpty || merchant == card)
+            if named || bill {
                 result.isCardBill = true
+                result.isBankMove = true
+                result.type = .cardBill
                 result.merchant = card ?? "카드대금"
             }
         } else if fromWallet {
             // 지갑 알림은 "결제"라는 말 없이 가게와 금액만 올 수 있다.
             result.kind = .expense
+            result.type = .payment
             // 지갑은 카드 이름, 가게, 금액 순서로 알린다고 한다.
             let lines = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             if lines.count >= 3, findAmounts(lines[1]).isEmpty { result.merchant = String(lines[1].prefix(40)) }
         }
         return result
+    }
+
+    // MARK: 글 다듬기
+
+    private static func number(_ text: String) -> Int? { Int(text.replacingOccurrences(of: ",", with: "")) }
+
+    /// "1만 5천원", "3만 2,000원"을 "15000원", "32000원"으로 바꾼다.
+    private static func spelledOut(_ text: String) -> String {
+        let pattern = #"(?<![0-9,.])(?:([0-9][0-9,]{0,6})억 ?)?(?:([0-9][0-9,]{0,6})만 ?)?(?:([0-9])천 ?)?([0-9][0-9,]{0,6})? ?원"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        var result = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            let parts = (1...4).map { Range(match.range(at: $0), in: text).flatMap { number(String(text[$0])) } }
+            guard parts[0] != nil || parts[1] != nil || parts[2] != nil, let range = Range(match.range, in: result) else { continue }
+            let value = zip(parts, [100_000_000, 10_000, 1_000, 1]).reduce(0) { $0 + ($1.0 ?? 0) * $1.1 }
+            result.replaceSubrange(range, with: "\(value)원")
+        }
+        return result
+    }
+
+    /// 돈이 움직였다는 문장이 따로 있으면 광고, 예정, 문의 안내 문장을 뺀다.
+    /// 끝났다는 말이 확실하지 않으면 doubtful 로 알려 사람이 확인하게 한다.
+    private static func withoutSideNotes(_ text: String) -> (text: String, doubtful: Bool) {
+        let parts = text.replacingOccurrences(of: #"([.!?])\s+"#, with: "$1\n", options: .regularExpression)
+            .components(separatedBy: "\n")
+        let kept = parts.filter { !(isPending($0) || isOffer($0) || isSettingChange($0) || isHelp($0)) }
+        guard kept.count < parts.count else { return (text, false) }
+        let rest = kept.joined(separator: "\n")
+        guard !findAmounts(rest).isEmpty else { return (text, false) }
+        if moved(rest) || kept.count + parts.filter(isHelp).count == parts.count { return (rest, false) }
+        return matches(actionWords(rest), "결제|출금|입금|이체|송금") ? (rest, true) : (text, false)
+    }
+
+    /// 양쪽이 모두 있는 "보낸 쪽 → 받은 쪽". 내 통장 쪽은 빈 글자로 돌려준다.
+    private static func arrow(_ text: String, _ accountNames: [String]) -> (from: String, to: String)? {
+        guard let sides = all(text, #"([^\n→➔➜⇒>]*[가-힣A-Za-z][^\n→➔➜⇒>]*?)\s*(?:→|➔|➜|⇒|->)\s*([^\n→➔➜⇒>]*[가-힣A-Za-z][^\n→➔➜⇒>]*)"#).first,
+              let from = sides[1], let to = sides[2] else { return nil }
+        return (findMerchant(from, accountNames), findMerchant(to, accountNames))
     }
 
     // MARK: 말뜻
@@ -132,8 +210,8 @@ enum PaymentParser {
         var base = without(#"입출금|충전 ?(소|기|잔액)|충전금(?= ?(사용|결제|에서|으로))"#, text)
         if matches(text, "결제|승인|사용") { base = without(#"(할인|적립|캐시백|혜택)[을를도]? ?받았"#, base) }
         // 계좌를 가리키는 말을 빼도 방향을 아는 말이 남아 있을 때만 뺀다.
-        let short = without(#"(입금|출금) ?(계좌(?! ?이체)|은행|통장)"#, base)
-        return matches(short, "결제|승인|출금|보냈|사용|송금|이체|입금|받았") ? short : base
+        let short = without(#"(입금|출금) ?(계좌(?! ?이체)|은행|통장|가능[^\n]*)"#, base)
+        return matches(short, "결제|승인|출금|보냈|사용|송금|이체|입금|받았|인출|납부") ? short : base
     }
 
     /// 앞으로 나갈 돈을 미리 알리는 글.
@@ -144,15 +222,20 @@ enum PaymentParser {
         if rest.contains("취소") {
             rest = rest.replacingOccurrences(of: #"환불 ?예정"#, with: " ", options: .regularExpression)
         }
-        return matches(rest, "예정|요청|청구|결제일|명세서")
+        return matches(rest, #"예정|요청|청구|결제일|명세서|(결제|승인|입금|이체|송금) ?(대기|확인 ?중|진행 ?중)|(입금|결제|납부|송금|이체)해 ?주세요|미납|연체"#)
             || matches(rest, #"(^|\s)(내일|모레|곧) [^\n]*(돼요|됩니다|진행|빠져나|나가요|나갑니다)"#)
     }
 
     /// "결제하면 3,000원 드려요"처럼 조건을 걸거나 권하는 글.
     private static func isOffer(_ text: String) -> Bool {
-        matches(text, #"(결제|송금|이체|충전|사용|입금|출금)(하면|하시면|하고|하시고|하세요|해 ?보세요| ?시 )"#)
+        matches(text, #"(결제|송금|이체|충전|사용|입금|출금|구매|이용|가입|초대|신청)(하면|하시면|하고|하시고|하세요|해 ?보세요| ?시 )"#)
             || matches(text, #"원[^\n]{0,8}(받으세요|받아 ?가세요|받아 ?보세요|(?<!알려)(?<!알려 )(?<!안내)(?<!감사)드(려요|립니다|릴게요))"#)
-            || matches(text, #"원 ?이상"#)
+            || matches(text, #"원 ?이상|최대 ?[0-9]|원[^\n]{0,8}(받기|받으러)"#)
+    }
+
+    /// 알림 끝에 붙는 문의나 취소 방법 안내.
+    private static func isHelp(_ text: String) -> Bool {
+        matches(text, #"취소(하려면|하시려면|를 원|는 )|문의|고객센터|본인이 아니|본인 거래가 아니"#)
     }
 
     /// 한도나 정기결제 설정이 바뀌었다는 글.
@@ -163,22 +246,36 @@ enum PaymentParser {
 
     /// 돈이 이미 움직였다는 말.
     private static func moved(_ text: String) -> Bool {
-        matches(text, #"승인|잔액|보냈|받았|(결제|출금|입금|이체|송금|충전|취소|환불)[이가을를]? ?(했|됐|되었|하였|완료)"#)
+        matches(text, #"승인|잔액|보냈|받았|나갔|들어왔|썼|(결제|출금|입금|이체|송금|충전|취소|환불|인출|납부|구매|사용)[이가을를]? ?(했|됐|되었|하였|완료)"#)
     }
 
     // MARK: 금액
 
     /// 결제 금액으로 볼 수 있는 서로 다른 금액들. 잔액, 누적, 할인, 적립 금액은 뺀다.
     private static func findAmounts(_ text: String) -> [Int] {
+        var text = text
+        // "캐시백 1,200원 입금"은 통장에 들어온 돈이다.
+        if matches(text, #"(캐시백|적립금)[^\n]{0,20}(입금|들어왔)"#) {
+            text = text.replacingOccurrences(of: "캐시백|적립금", with: " ", options: .regularExpression)
+        }
         var found: [Int] = []
-        // 앞에 "만", "천"이 붙은 "1만 5000원"은 잘못 읽지 않도록 건너뛴다.
-        let pattern = #"((?:잔액|잔여|누적|한도|할인|적립|캐시백|포인트|수수료)(?: ?금액)?|이번 ?달(?! ?첫)[^0-9\n]*|지난 ?[주달][^0-9\n]*)?[ :]*(?<![0-9,.만천])(?<!만 )(?<!천 )([0-9][0-9,]*) ?원( ?(적립|할인|캐시백|쿠폰))?"#
+        let pattern = #"((?:잔액|잔여|누적|한도|할인|적립|캐시백|포인트|수수료|정가|원가|주문|가능|최대|최소)(?: ?금액)?[은이]?|이번 ?달(?! ?첫)[^0-9\n]*|지난 ?[주달][^0-9\n]*)?[ :]*(?<![0-9,.])([0-9][0-9,]*) ?원( ?(적립|할인|캐시백|쿠폰))?"#
         for match in all(text, pattern) where match[1] == nil && match[3] == nil {
-            guard let digits = match[2]?.replacingOccurrences(of: ",", with: ""), let value = Int(digits),
-                  (1...LedgerData.maxAmount).contains(value), !found.contains(value) else { continue }
+            guard let value = match[2].flatMap(number), (1...LedgerData.maxAmount).contains(value), !found.contains(value) else { continue }
             found.append(value)
         }
         return found
+    }
+
+    /// 여러 금액 가운데 "결제금액 13,000원"이나 "13,000원 결제"처럼 무엇인지 적힌 하나.
+    private static func namedAmount(_ text: String) -> Int? {
+        let action = "(?:결제|승인|출금|입금|이체|송금|사용|이용|취소|환불|인출|납부)"
+        for pattern in ["(?<!예정 )" + action + #" ?(?:금액|액)[ :]*([0-9][0-9,]*) ?원"#, #"(?<![0-9,.])([0-9][0-9,]*) ?원[을이]? ?"# + action] {
+            let found = Set(all(text, pattern).compactMap { $0[1].flatMap(number) })
+            if found.count == 1 { return found.first }
+            if found.count > 1 { return nil }
+        }
+        return nil
     }
 
     // MARK: 가게나 상대방
@@ -187,16 +284,18 @@ enum PaymentParser {
         func clean(_ part: String) -> String {
             part.split(whereSeparator: \.isWhitespace).map(String.init)
                 .filter { !isNoise($0, accountNames) }.joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet(charactersIn: " ()[]<>·,:-.!"))
+                .trimmingCharacters(in: CharacterSet(charactersIn: " ()[]<>·,:-.!+−–"))
         }
-        for pattern in [#"([^\n]+?)에서 *(?:총 *)?[0-9]"#, #"([^\s]+)님(?:이|에게|께|한테|으로부터)"#, #"([^\s]+)(?:에게|한테)"#] {
-            if let part = firstMatch(text, pattern) {
-                let name = clean(part)
+        // 무엇인지 적혀 있으면 그것이 가장 확실하다.
+        for pattern in [#"(?:가맹점명?|사용처|이용처|결제처|받는 ?(?:분|사람)|보낸 ?(?:분|사람)|입금자명?|적요|거래처|내용)\s*[:：]\s*([^\n|,]+)"#,
+                        #"([^\n]+?)에서 *(?:총 *)?[0-9]"#, #"([^\s]+)님(?:이|에게|께|한테|으로부터)"#, #"([^\s]+)(?:에게|한테)"#] {
+            for match in all(text, pattern) {
+                let name = clean(match[1] ?? "")
                 if !name.isEmpty { return String(name.prefix(40)) }
             }
         }
         let withoutMoney = text.replacingOccurrences(
-            of: #"\([^()\n]*(예정|할인|적립|사용)[^()\n]*\)|[0-9][0-9,]* ?원[가-힣]?"#, with: " ", options: .regularExpression)
+            of: #"\([^()\n]*(예정|할인|적립|사용)[^()\n]*\)|이번 ?달 첫|(?:USD|JPY|EUR|CNY|GBP|US\$|\$|¥|€) ?[0-9][0-9,.]*|[0-9][0-9,]* ?원[가-힣]?"#, with: " ", options: .regularExpression)
         for line in withoutMoney.components(separatedBy: CharacterSet(charactersIn: "\n|/")) {
             let name = clean(line)
             if !name.isEmpty { return String(name.prefix(40)) }
@@ -204,10 +303,13 @@ enum PaymentParser {
         return ""
     }
 
-    private static let actions = ["결제", "승인", "출금", "입금", "입출금", "취소", "환불", "송금", "이체", "자동이체",
-                                  "보냈", "받았", "사용", "잔액", "잔여", "누적", "한도", "일시불", "할부", "충전", "적립", "할인", "예정"]
+    private static let actions = ["결제", "승인", "출금", "입금", "입출금", "취소", "환불", "송금", "이체", "자동이체", "자동납부", "정기결제", "정기이체",
+                                  "보냈", "보냄", "받았", "받음", "들어왔", "나갔", "빠져나갔", "사용", "잔액", "잔여", "누적", "한도", "일시불", "할부",
+                                  "충전", "적립", "할인", "예정", "인출", "납부", "구매", "해외결제", "해외승인", "알려드", "안내", "감사", "부분취소", "일부취소"]
     private static let fillers: Set<String> = [
-        "완료", "완료!", "알림", "총", "체크", "신용", "금액", "이용", "계좌", "내", "남은", "Web발신", "돈", "안내", "부분취소", "님", "포인트", "Apple", "Pay", "상품권"]
+        "완료", "완료!", "알림", "총", "체크", "신용", "금액", "이용", "이용금액", "계좌", "내", "내통장", "남은", "Web발신", "국외발신", "돈", "님", "포인트",
+        "Apple", "Pay", "상품권", "회원", "고객", "회원님", "고객님", "해외", "국내", "ATM", "현금", "USD", "JPY", "EUR", "CNY", "거래", "내역", "부분", "일부", "썼어요", "캐시백",
+        "됐어요", "됐습니다", "되었습니다", "했어요", "했습니다", "정상", "처리"]
 
     /// 가게 이름이 될 수 없는 낱말.
     private static func isNoise(_ token: String, _ accountNames: [String]) -> Bool {

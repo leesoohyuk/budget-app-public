@@ -13,11 +13,35 @@ on:
       ios:
         description: 이 버전까지의 가상 아이폰만 쓰기(비우면 가장 새 버전)
         default: ''
+      quick:
+        description: 맥 없이 리눅스에서 계산과 알림 읽기만 빨리 확인하기
+        type: boolean
+        default: false
 permissions:
   contents: read
 # 맥을 기다리고 가상 아이폰을 켜는 시간이 테스트보다 훨씬 길다. 맥 한 대에서 한 번만 준비하고 이어서 돌린다.
 jobs:
+  quick:
+    if: inputs.quick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: 계산 테스트
+        run: |
+          mkdir -p q/Sources/Budget q/Tests/BudgetTests
+          cp Shared/{LedgerModels,EntryType,CategoryGuess,BudgetEngine,PaymentParser,AutoRecorder,Voucher,LedgerFile}.swift App/DemoData.swift q/Sources/Budget/
+          cp Tests/{AutoRecorder,BudgetEngine,Allowance,NoticeType}Tests.swift q/Tests/BudgetTests/
+          sed -i 's/, .completeFileProtectionUntilFirstUserAuthentication//' q/Sources/Budget/LedgerFile.swift
+          cat > q/Package.swift <<'SW'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Budget", targets: [.target(name: "Budget"), .testTarget(name: "BudgetTests", dependencies: ["Budget"])])
+          SW
+          cd q && swift --version && swift test 2>&1 | grep -E "error|Executed|Fatal" | sort -u
+          test ${PIPESTATUS[0]} = 0
   build:
+    if: ${{ !inputs.quick }}
     runs-on: xcode-27
     timeout-minutes: 120
     env:

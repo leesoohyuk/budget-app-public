@@ -43,6 +43,8 @@ struct SpendCategory: Codable, Equatable, Identifiable {
     var symbol = "tag"
     var mode = AllocationMode.none
     var value = 0
+    /// 이 단어가 들어간 가게는 이 분류로 넣는다. 쉼표로 나눈다.
+    var keywords: String?
 }
 
 /// 매달 반복되거나 한 번만 있는 예정 금액. 수입과 고정 지출에 같이 쓴다.
@@ -93,6 +95,10 @@ struct LedgerEntry: Codable, Equatable, Identifiable {
     var face: Int?
     /// 충전이면 어느 상품권인지.
     var chargeTo: UUID?
+    /// 결제, 송금, 출금처럼 자세한 종류. 읽을 때는 trade 를 쓴다.
+    var type: EntryType?
+    /// 분류를 사람이 직접 골랐는지.
+    var picked: Bool?
 }
 
 enum RuleDirection: String, Codable, CaseIterable, Identifiable {
@@ -145,10 +151,25 @@ struct ExclusionRule: Codable, Equatable, Identifiable {
 
 struct LedgerSettings: Codable, Equatable {
     var monthStartDay = 1
-    /// 0은 "설정 안 함"이다.
+    /// 남은 돈으로 계산한 금액보다 더 줄이고 싶을 때의 한도. 0은 "한도 없음"이다.
     var dailyBudget = 0
+    var weeklyBudget = 0
+    /// 쓰지 않고 떼어 둘 돈.
     var savings = 0
     var lockEnabled = false
+}
+
+extension LedgerSettings {
+    /// 1주일 한도가 없던 때의 백업도 읽는다.
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            monthStartDay: try box.decode(Int.self, forKey: .monthStartDay),
+            dailyBudget: try box.decode(Int.self, forKey: .dailyBudget),
+            weeklyBudget: try box.decodeIfPresent(Int.self, forKey: .weeklyBudget) ?? 0,
+            savings: try box.decode(Int.self, forKey: .savings),
+            lockEnabled: try box.decode(Bool.self, forKey: .lockEnabled))
+    }
 }
 
 struct LedgerData: Codable, Equatable {
@@ -177,6 +198,10 @@ struct LedgerData: Codable, Equatable {
                 SpendCategory(name: "교통", symbol: "bus"),
                 SpendCategory(name: "여가", symbol: "gamecontroller"),
                 SpendCategory(name: "생활", symbol: "cart"),
+                SpendCategory(name: "카페·간식", symbol: "cup.and.saucer"),
+                SpendCategory(name: "쇼핑", symbol: "bag"),
+                SpendCategory(name: "의료", symbol: "cross.case"),
+                SpendCategory(name: "교육", symbol: "book"),
                 SpendCategory(name: "기타", symbol: "ellipsis.circle"),
             ])
     }
@@ -210,21 +235,12 @@ struct LedgerData: Codable, Equatable {
         for i in entries.indices where entries[i].planID == id { entries[i].planID = nil }
     }
 
-    /// 같은 가게에서 마지막으로 고른 분류.
-    func rememberedCategory(for merchant: String) -> UUID? {
-        let name = merchant.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return nil }
-        return entries
-            .filter { $0.categoryID != nil && $0.merchant.caseInsensitiveCompare(name) == .orderedSame }
-            .max { $0.date < $1.date }?.categoryID
-    }
-
     /// 백업 파일처럼 밖에서 온 값이 정상인지 확인한다.
     func validate() throws {
         guard version <= Self.currentVersion else { throw LedgerError.newerVersion }
         let plans = incomes + fixed
         let amounts = entries.map(\.amount) + plans.map(\.amount) + categories.map(\.value)
-            + inbox.compactMap(\.amount) + entries.compactMap(\.face) + [settings.dailyBudget, settings.savings]
+            + inbox.compactMap(\.amount) + entries.compactMap(\.face) + [settings.dailyBudget, settings.weeklyBudget, settings.savings]
         guard amounts.allSatisfy({ (0...Self.maxAmount).contains($0) }),
               plans.allSatisfy({ (1...31).contains($0.day) }),
               (1...31).contains(settings.monthStartDay),
@@ -260,4 +276,11 @@ enum LedgerError: LocalizedError {
         case .badValue: "파일 안에 잘못된 금액이나 날짜가 있습니다."
         }
     }
+}
+
+func won(_ value: Int) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.locale = Locale(identifier: "ko_KR")
+    return (formatter.string(from: NSNumber(value: value)) ?? "\(value)") + "원"
 }

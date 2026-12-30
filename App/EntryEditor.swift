@@ -17,7 +17,10 @@ struct EntryEditor: View {
         original = inboxID == nil ? entry : nil
         var entry = entry
         // 상품권 결제는 가게에서 낸 금액을 보여 주고, 저장할 때 실제 부담으로 바꾼다.
-        if let shown = entry, !shown.isCharge, !shown.isChargeCancel { entry?.amount = shown.faceValue }
+        if let shown = entry, !shown.isCharge, !shown.isChargeCancel {
+            entry?.amount = shown.faceValue
+            entry?.face = nil
+        }
         _pickedCategory = State(initialValue: entry?.categoryID != nil)
         _draft = State(initialValue: entry ?? LedgerEntry(date: Date(), kind: .expense, amount: 0, merchant: ""))
     }
@@ -26,9 +29,7 @@ struct EntryEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("종류", selection: $draft.kind) {
-                        ForEach(EntryKind.allCases) { Text($0.title).tag($0) }
-                    }
+                    Picker("종류", selection: Binding(get: { draft.trade }, set: { choose($0) })) { TradeOptions(options: trades) }
                     HStack {
                         Text(voucher != nil ? "상품권 금액" : draft.isCharge ? "낸 돈" : draft.isChargeCancel ? "돌려받은 돈" : "금액")
                         AmountField(value: $draft.amount, id: "amount", autofocus: draft.amount == 0)
@@ -40,22 +41,20 @@ struct EntryEditor: View {
                         .accessibilityIdentifier("merchant")
                     DatePicker("날짜", selection: $draft.date)
                 }
-                Section {
-                    if draft.kind == .expense || draft.kind == .refund {
-                        Picker("분류", selection: Binding(
+                if draft.kind == .expense || draft.kind == .refund {
+                    Section("분류") {
+                        CategoryPicker(selection: Binding(
                             get: { draft.categoryID },
-                            set: { draft.categoryID = $0; pickedCategory = true })) {
-                            Text("미분류").tag(UUID?.none)
-                            ForEach(store.data.categories) { Text($0.name).tag(UUID?.some($0.id)) }
-                        }
+                            set: { draft.categoryID = $0; draft.picked = true; pickedCategory = true }))
                     }
+                }
+                Section {
                     Picker("카드·통장", selection: $draft.accountID) {
                         Text("안 정함").tag(UUID?.none)
                         ForEach(store.data.accounts) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
-                    if draft.kind == .transfer, store.data.accounts.contains(where: \.isPrepaid) {
+                    if draft.isCharge {
                         Picker("충전한 상품권", selection: $draft.chargeTo) {
-                            Text("해당 없음").tag(UUID?.none)
                             ForEach(store.data.accounts.filter(\.isPrepaid)) { Text($0.name).tag(UUID?.some($0.id)) }
                         }
                         if let account = store.data.prepaid(draft.chargeTo) {
@@ -63,14 +62,24 @@ struct EntryEditor: View {
                                 get: { draft.face ?? account.face(for: draft.amount) }, set: { draft.face = $0 }))
                         }
                     }
-                    if !plans.isEmpty {
-                        Picker(draft.kind == .income ? "예정된 수입" : "고정 지출", selection: $draft.planID) {
+                    // 고정 지출은 알림이 오면 저절로 연결된다. 이미 연결된 것만 보여주고 끊을 수 있게 한다.
+                    if draft.kind == .income, !plans.isEmpty {
+                        Picker("예정된 수입", selection: $draft.planID) {
                             Text("해당 없음").tag(UUID?.none)
                             ForEach(plans) { Text($0.name).tag(UUID?.some($0.id)) }
                         }
+                    } else if let plan = store.data.fixed.first(where: { $0.id == draft.planID }) {
+                        LabeledContent("고정 지출", value: plan.name)
+                        Button("고정 지출 연결 끊기") { draft.planID = nil }
                     }
                 } footer: {
-                    if draft.planID != nil { Text("예정된 금액 대신 이 거래의 금액으로 계산합니다.") }
+                    if draft.planID != nil {
+                        Text("예정된 금액 대신 이 거래의 금액으로 계산합니다.")
+                    } else if draft.trade == .cash {
+                        Text("인출한 돈을 쓴 돈으로 셉니다. 현금으로 산 것을 하나씩 따로 적는다면 종류를 ‘내 통장 이동’으로 바꾸세요.")
+                    } else if draft.trade == .cardBill {
+                        Text("카드로 결제할 때 이미 셌으므로 카드값은 합계에서 빠집니다.")
+                    }
                 }
                 Section {
                     if draft.kind != .transfer {
@@ -80,7 +89,7 @@ struct EntryEditor: View {
                     }
                     TextField("메모", text: $draft.memo, axis: .vertical)
                 } footer: {
-                    if draft.kind != .transfer, draft.counting == .auto, store.engine.rule(for: draft) != nil {
+                    if draft.kind != .transfer, draft.counting == .auto, draft.trade != .cardBill, store.engine.rule(for: draft) != nil {
                         Text("예외 규칙에 따라 이 거래는 합계에서 빠집니다.")
                     }
                 }
@@ -104,11 +113,26 @@ struct EntryEditor: View {
             }
             .onChange(of: draft.merchant) { _, name in
                 // 직접 고르지 않았다면 같은 가게의 지난 분류를 따라간다.
-                if !pickedCategory { draft.categoryID = store.data.rememberedCategory(for: name) }
+                if !pickedCategory, draft.kind == .expense || draft.kind == .refund {
+                    draft.categoryID = store.data.suggestedCategory(for: name)
+                }
             }
-            .onChange(of: draft.kind) { _, _ in
-                if !plans.contains(where: { $0.id == draft.planID }) { draft.planID = nil }
-            }
+        }
+    }
+
+    /// 충전은 상품권이 있을 때만, 충전 취소는 이미 그런 거래일 때만 보인다.
+    private var trades: [EntryType] {
+        EntryType.allCases.filter {
+            $0 == .chargeCancel ? draft.trade == .chargeCancel
+                : $0 != .charge || draft.isCharge || store.data.accounts.contains(where: \.isPrepaid)
+        }
+    }
+
+    private func choose(_ trade: EntryType) {
+        draft.setTrade(trade)
+        if trade == .charge, draft.chargeTo == nil { draft.chargeTo = store.data.accounts.first(where: \.isPrepaid)?.id }
+        if !pickedCategory, trade.kind == .expense || trade.kind == .refund {
+            draft.categoryID = store.data.suggestedCategory(for: draft.merchant)
         }
     }
 

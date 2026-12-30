@@ -42,10 +42,3 @@ enum ProbeStore {
         try save(records)
     }
 }
-
-func won(_ value: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    formatter.locale = Locale(identifier: "ko_KR")
-    return (formatter.string(from: NSNumber(value: value)) ?? "\(value)") + "원"
-}

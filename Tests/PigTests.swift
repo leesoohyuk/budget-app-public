@@ -18,11 +18,12 @@ final class PigTests: XCTestCase {
 
     /// 자유롭게 쓸 돈 80만 원에서 spent 만큼 쓴 달.
     private func month(spent: Int) -> BudgetSummary {
+        let now = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))!
         var data = LedgerData.starter()
         data.incomes = [PlanItem(name: "월급", amount: 800_000, day: 1, start: .distantPast)]
         data.settings.dailyBudget = 100_000
-        if spent > 0 { data.entries = [LedgerEntry(date: Date(), kind: .expense, amount: spent, merchant: "마트")] }
-        return BudgetEngine(data: data).summary(at: Date())
+        if spent > 0 { data.entries = [LedgerEntry(date: now, kind: .expense, amount: spent, merchant: "마트")] }
+        return BudgetEngine(data: data).summary(at: now)
     }
 
     private func result(_ flow: AutoResult.Flow, _ amount: Int?) -> AutoResult {

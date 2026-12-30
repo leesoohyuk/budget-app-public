@@ -16,7 +16,7 @@ struct RemainingEntry: TimelineEntry {
 }
 
 struct RemainingProvider: TimelineProvider {
-    private let example = RemainingSnapshot(remaining: 500_000, total: 800_000, dailyLeft: 50_000)
+    private let example = RemainingSnapshot(remaining: 500_000, total: 800_000, dailyLeft: 50_000, weeklyLeft: 300_000)
 
     func placeholder(in context: Context) -> RemainingEntry { RemainingEntry(date: .now, snapshot: example) }
 

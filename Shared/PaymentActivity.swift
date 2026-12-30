@@ -7,7 +7,7 @@ struct PaymentAttributes: ActivityAttributes {
         var title: String
         var amount: String
         var remaining: String
-        /// 하루 예산을 정했을 때만 있다.
+        /// 오늘 쓸 수 있는 돈. 수입도 한도도 없으면 없다.
         var daily: String?
         var level: Double
         var mood: PigMood

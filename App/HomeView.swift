@@ -37,7 +37,7 @@ struct HomeView: View {
                 Section("이번 달 계산") {
                     MoneyRow(title: "수입", amount: summary.income)
                     MoneyRow(title: "고정 지출", amount: -summary.fixedTotal)
-                    if summary.savings > 0 { MoneyRow(title: "저축", amount: -summary.savings) }
+                    if summary.savings > 0 { MoneyRow(title: "떼어 둘 돈", amount: -summary.savings) }
                     MoneyRow(title: "자유롭게 쓸 돈", amount: summary.free, strong: true)
                     MoneyRow(title: "쓴 돈", amount: -summary.spent)
                 }
@@ -101,18 +101,34 @@ struct HomeView: View {
                     .tint(summary.remaining < 0 ? .red : .accentColor)
                     .accessibilityLabel("쓴 비율")
             }
-            HStack {
-                if let left = summary.dailyLeft {
-                    Text(left >= 0 ? "오늘 \(won(left)) 남음" : "오늘 \(won(-left)) 초과")
-                        .foregroundStyle(left < 0 ? Color.red : .primary)
-                        .accessibilityIdentifier("dailyLeft")
-                    Spacer()
+            Text("이번 달 \(summary.daysLeft)일 남음").font(.subheadline).foregroundStyle(.secondary)
+            if summary.dailyLeft != nil || summary.weeklyLeft != nil {
+                HStack(alignment: .top, spacing: 10) {
+                    allowance("오늘", summary.dailyLeft, summary.dailyAllowance, summary.todaySpent, id: "dailyLeft")
+                    allowance("이번 주", summary.weeklyLeft, summary.weeklyAllowance, summary.weekSpent, id: "weeklyLeft")
                 }
-                Text("\(summary.daysLeft)일 남음").foregroundStyle(.secondary)
+                .padding(.top, 4)
             }
-            .font(.subheadline)
         }
         .padding(.vertical, 4)
+    }
+
+    /// 하루나 1주일에 쓸 수 있는 돈 한 칸.
+    @ViewBuilder
+    private func allowance(_ title: String, _ left: Int?, _ total: Int?, _ spent: Int, id: String) -> some View {
+        if let left, let total {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(leftText(left)).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(left < 0 ? Color.red : .primary)
+                    .accessibilityIdentifier(id)
+                Text("\(won(max(0, total))) 중 \(won(spent)) 씀").font(.caption2).monospacedDigit()
+                    .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background((left < 0 ? Color.red : .accentColor).opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        }
     }
 
     @ViewBuilder
@@ -123,7 +139,11 @@ struct HomeView: View {
                 ForEach(shown) { status in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Label(status.category.name, systemImage: status.category.symbol)
+                            Label {
+                                Text(status.category.name)
+                            } icon: {
+                                Image(systemName: status.category.symbol).foregroundStyle(store.data.color(of: status.id))
+                            }
                             Spacer()
                             if let budget = status.budget {
                                 Text("\(won(status.spent)) / \(won(budget))")

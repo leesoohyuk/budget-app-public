@@ -131,11 +131,16 @@ struct EntryRow: View {
     var body: some View {
         let category = store.data.categories.first { $0.id == entry.categoryID }
         let counted = store.engine.isCounted(entry)
+        let color = entry.kind == .expense || entry.kind == .refund ? store.data.color(of: entry.categoryID) : .secondary
         HStack(spacing: 12) {
-            Image(systemName: symbol(category)).frame(width: 28).foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.merchant.isEmpty ? entry.kind.title : entry.merchant).lineLimit(1)
-                Text(detail(category)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Image(systemName: symbol(category)).font(.subheadline).foregroundStyle(color)
+                .frame(width: 34, height: 34).background(color.opacity(0.15), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.merchant.isEmpty ? entry.trade.title : entry.merchant).lineLimit(1)
+                HStack(spacing: 5) {
+                    TradeBadge(trade: entry.trade)
+                    Text(detail(category)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -161,18 +166,15 @@ struct EntryRow: View {
     }
 
     private func symbol(_ category: SpendCategory?) -> String {
-        switch entry.kind {
-        case .income: "arrow.down.circle"
-        case .transfer: "arrow.left.arrow.right"
-        case .expense, .refund: entry.planID != nil ? "calendar" : category?.symbol ?? "questionmark.circle"
-        }
+        guard entry.kind == .expense || entry.kind == .refund else { return entry.trade.symbol }
+        return entry.planID != nil ? "calendar" : category?.symbol ?? "questionmark.circle"
     }
 
     private func detail(_ category: SpendCategory?) -> String {
         let account = store.data.accounts.first { $0.id == entry.accountID }?.name
         let plan = (store.data.fixed + store.data.incomes).first { $0.id == entry.planID }?.name
-        let kind = entry.kind == .expense ? (plan ?? category?.name ?? "미분류") : (plan ?? entry.kind.title)
-        return [kind, account, entry.face.map { "상품권 " + won($0) },
+        let spending = entry.kind == .expense || entry.kind == .refund
+        return [plan ?? (spending ? category?.name ?? "미분류" : nil), account, entry.face.map { "상품권 " + won($0) },
                 entry.isAuto == true ? "자동" : nil].compactMap { $0 }.joined(separator: " · ")
     }
 }

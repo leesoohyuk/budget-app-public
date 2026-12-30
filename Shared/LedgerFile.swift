@@ -34,7 +34,7 @@ enum LedgerFile {
         var lines = ["날짜,종류,금액,내용,분류,카드·통장,합계 포함,메모,상품권 금액"]
         for entry in data.entries.sorted(by: { $0.date < $1.date }) {
             lines.append([
-                formatter.string(from: entry.date), entry.kind.title, String(entry.amount), entry.merchant,
+                formatter.string(from: entry.date), entry.trade.title, String(entry.amount), entry.merchant,
                 entry.categoryID.flatMap { categories[$0] } ?? "",
                 entry.accountID.flatMap { accounts[$0] } ?? "",
                 engine.isCounted(entry) ? "포함" : "제외", entry.memo,

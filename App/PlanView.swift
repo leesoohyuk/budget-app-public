@@ -20,15 +20,20 @@ struct PlanView: View {
             List {
                 items("수입", .income, store.data.incomes, summary.incomes, add: "수입 추가")
                 items("고정 지출", .fixed, store.data.fixed, summary.fixed, add: "고정 지출 추가")
-                Section("저축과 하루 예산") {
+                Section {
                     Button { editingGoals = true } label: {
                         VStack(spacing: 10) {
-                            row("먼저 떼어 둘 저축", store.data.settings.savings == 0 ? "안 정함" : won(store.data.settings.savings))
-                            row("하루 예산", store.data.settings.dailyBudget == 0 ? "안 정함" : won(store.data.settings.dailyBudget))
+                            row("떼어 둘 돈", store.data.settings.savings == 0 ? "안 정함" : won(store.data.settings.savings))
+                            row("하루 한도", store.data.settings.dailyBudget == 0 ? "제한 없음" : won(store.data.settings.dailyBudget))
+                            row("1주일 한도", store.data.settings.weeklyBudget == 0 ? "제한 없음" : won(store.data.settings.weeklyBudget))
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("goals")
+                } header: { Text("떼어 둘 돈과 한도") } footer: {
+                    if let daily = summary.dailyAllowance, let weekly = summary.weeklyAllowance {
+                        Text("지금은 오늘 \(won(daily)), 이번 주 \(won(max(0, weekly)))까지 쓸 수 있습니다.")
+                    }
                 }
                 Section {
                     MoneyRow(title: "자유롭게 쓸 돈", amount: summary.free, strong: true)
@@ -58,7 +63,7 @@ struct PlanView: View {
             .navigationTitle("계획")
             .sheet(item: $plan) { PlanEditor(draft: $0) }
             .sheet(item: $category) { CategoryEditor(draft: $0) }
-            .sheet(isPresented: $editingGoals) { GoalsEditor(suggested: summary.suggestedDaily) }
+            .sheet(isPresented: $editingGoals) { GoalsEditor() }
         }
     }
 
@@ -191,27 +196,37 @@ struct GoalsEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var savings = 0
     @State private var daily = 0
-    var suggested: Int
+    @State private var weekly = 0
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledAmount(title: "먼저 떼어 둘 저축", value: $savings)
-                } footer: { Text("매달 쓸 돈에서 미리 뺍니다.") }
+                    LabeledAmount(title: "떼어 둘 돈", value: $savings)
+                } header: { Text("이번 달에 남길 돈") } footer: {
+                    Text("매달 이만큼은 쓰지 않습니다. 나머지를 남은 날로 나눠 하루와 1주일에 쓸 돈을 정합니다.")
+                }
                 Section {
-                    LabeledAmount(title: "하루 예산", value: $daily)
-                } footer: {
-                    Text("0원이면 하루 예산을 쓰지 않습니다.\n지금 남은 돈을 남은 날로 나누면 하루 \(won(suggested))입니다.")
+                    let summary = preview
+                    MoneyRow(title: "오늘 쓸 수 있는 돈", amount: max(0, summary.dailyAllowance ?? 0), strong: true)
+                    MoneyRow(title: "이번 주 쓸 수 있는 돈", amount: max(0, summary.weeklyAllowance ?? 0), strong: true)
+                } header: { Text("이렇게 계산됩니다") } footer: {
+                    Text(preview.income == 0 ? "먼저 수입을 넣어 주세요." : "1주일은 월요일부터 일요일까지입니다. 이미 쓴 돈도 이 안에 들어 있습니다.")
+                }
+                Section {
+                    LabeledAmount(title: "하루 한도", value: $daily)
+                    LabeledAmount(title: "1주일 한도", value: $weekly)
+                } header: { Text("더 아끼고 싶다면") } footer: {
+                    Text("0원이면 제한이 없습니다. 위에서 계산한 금액보다 작게 정했을 때만 한도를 따릅니다.")
                 }
             }
-            .navigationTitle("저축과 하루 예산")
+            .navigationTitle("떼어 둘 돈과 한도")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("저장") {
-                        store.update { $0.settings.savings = savings; $0.settings.dailyBudget = daily }
+                        store.update { apply(to: &$0) }
                         if store.problem == nil { dismiss() }
                     }
                 }
@@ -219,8 +234,22 @@ struct GoalsEditor: View {
             .onAppear {
                 savings = store.data.settings.savings
                 daily = store.data.settings.dailyBudget
+                weekly = store.data.settings.weeklyBudget
             }
         }
+    }
+
+    private func apply(to data: inout LedgerData) {
+        data.settings.savings = savings
+        data.settings.dailyBudget = daily
+        data.settings.weeklyBudget = weekly
+    }
+
+    /// 저장하기 전에, 넣은 값으로 계산해 보여준다.
+    private var preview: BudgetSummary {
+        var data = store.data
+        apply(to: &data)
+        return BudgetEngine(data: data).summary(at: Date())
     }
 }
 
@@ -235,7 +264,7 @@ struct CategoryEditor: View {
     @State private var item: SpendCategory
     @State private var confirmDelete = false
     private let isNew: Bool
-    private let symbols = ["fork.knife", "cup.and.saucer", "bus", "car", "gamecontroller", "film", "cart", "tshirt",
+    private let symbols = ["fork.knife", "cup.and.saucer", "bus", "car", "gamecontroller", "film", "cart", "bag", "tshirt",
                            "book", "cross.case", "gift", "airplane", "house", "pawprint", "banknote", "tag", "ellipsis.circle"]
 
     init(draft: CategoryDraft) {
@@ -247,6 +276,13 @@ struct CategoryEditor: View {
         NavigationStack {
             Form {
                 TextField("이름", text: $item.name)
+                Section {
+                    TextField("예: 김밥, 학생식당", text: Binding(
+                        get: { item.keywords ?? "" }, set: { item.keywords = $0.isEmpty ? nil : $0 }))
+                        .accessibilityIdentifier("categoryWords")
+                } header: { Text("자동으로 넣을 단어") } footer: {
+                    Text("가게 이름에 이 단어가 있으면 이 분류로 넣습니다. 여러 개는 쉼표로 나눕니다.")
+                }
                 Section("쓸 수 있는 돈") {
                     Picker("정하는 방법", selection: $item.mode) {
                         ForEach(AllocationMode.allCases) { Text($0.title).tag($0) }

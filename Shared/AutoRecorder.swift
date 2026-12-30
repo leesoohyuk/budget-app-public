@@ -20,6 +20,7 @@ struct InboxItem: Codable, Equatable, Identifiable {
     var accountID: UUID?
     /// 같은 결제로 보이는 거래, 또는 예정된 수입·고정 지출.
     var relatedID: UUID?
+    var type: EntryType?
 }
 
 enum InboxChoice: Equatable {
@@ -81,12 +82,12 @@ extension LedgerData {
         }
         var entry = LedgerEntry(
             date: now, kind: kind, amount: parsed.amount ?? 0, merchant: parsed.merchant,
-            accountID: source, isAuto: true, bankMove: parsed.isBankMove ? true : nil)
+            accountID: source, isAuto: true, bankMove: parsed.isBankMove ? true : nil, type: parsed.type)
 
         func ask(_ reason: InboxItem.Reason, _ related: UUID? = nil, _ note: String) -> AutoResult {
             inbox.append(InboxItem(
                 date: now, raw: parsed.amount == nil ? PaymentParser.maskedCodes(raw) : raw, reason: reason, amount: parsed.amount, kind: kind, merchant: parsed.merchant,
-                accountID: source, relatedID: related))
+                accountID: source, relatedID: related, type: parsed.type))
             return AutoResult(status: .needsCheck, title: "확인 필요", amount: parsed.amount, note: "확인함: " + note)
         }
         // 놓친 결제나 충전이 있으면 상품권 알림에 적힌 잔액이 계산과 달라진다.
@@ -167,7 +168,21 @@ extension LedgerData {
             entry.planID = original.planID
             entry.counting = counted ? .include : .exclude
             entry.accountID = entry.accountID ?? original.accountID
-            return keep("취소·환불", counted ? .into : .none, "원래 결제를 찾아 되돌림")
+            return keep(entry.trade.title, counted ? .into : .none, "원래 결제를 찾아 되돌림")
+        }
+        // 일부만 취소했으면 원래 결제에서 그만큼만 되돌린다.
+        if kind == .refund, parsed.isPartial, let original = partlyRefundable(entry) {
+            let counted = engine.isCounted(original)
+            if let face = original.face {
+                entry.face = entry.amount
+                entry.amount = Account.scale(original.amount, entry.amount, face)
+            }
+            entry.refundOf = original.id
+            entry.categoryID = original.categoryID
+            entry.planID = original.planID
+            entry.counting = counted ? .include : .exclude
+            entry.accountID = original.accountID
+            return keep("부분 취소", counted ? .into : .none, "원래 결제 \(won(original.faceValue))에서 일부만 되돌림")
         }
 
         // 2. 사용자가 만든 예외 규칙이 가장 먼저다. 가게 이름에 없어도 알림 글에 단어가 있으면 맞는 것으로 본다.
@@ -274,9 +289,11 @@ extension LedgerData {
         }
 
         // 8. 평범한 거래.
-        if kind == .expense { entry.categoryID = rememberedCategory(for: entry.merchant) }
-        let title = entry.merchant.isEmpty ? kind.title : entry.merchant
-        return keep(title, kind == .income ? .into : .out, (entry.merchant.isEmpty ? "기록함 (가게 이름은 못 읽음)" : "기록함")
+        if kind == .expense { classify(&entry) }
+        let category = categories.first { $0.id == entry.categoryID }?.name
+        let title = entry.merchant.isEmpty ? entry.trade.title : entry.merchant
+        let words = ["기록함", entry.trade.title, category].compactMap { $0 }.joined(separator: " · ")
+        return keep(title, kind == .income ? .into : .out, words + (entry.merchant.isEmpty ? " (이름은 못 읽음)" : "")
             + (entry.face.map { " · 상품권 \(won($0)), 실제 부담 \(won(entry.amount))" } ?? ""))
     }
 
@@ -302,13 +319,18 @@ extension LedgerData {
         }
     }
 
-    mutating func resolve(_ id: UUID, as choice: InboxChoice, remember: Bool = false) {
+    /// category 를 주면 자동으로 고른 분류 대신 그것을 쓴다. .some(nil) 은 미분류다.
+    mutating func resolve(_ id: UUID, as choice: InboxChoice, remember: Bool = false, category: UUID?? = .none) {
         guard let index = inbox.firstIndex(where: { $0.id == id }) else { return }
         let item = inbox.remove(at: index)
         if choice == .same, let index = entries.firstIndex(where: { $0.id == item.relatedID }),
            layer(entries[index].accountID) != layer(item.accountID) { merge(item.accountID, into: index) }
         guard choice != .drop, choice != .same else { return }
         var entry = draft(for: item)
+        if let category, entry.kind == .expense, category != entry.categoryID {
+            entry.categoryID = category
+            entry.picked = true
+        }
         if item.reason == .balance, let id = item.accountID, let gap = item.amount {
             let now = voucherBalance(id).face
             switch choice {
@@ -334,12 +356,15 @@ extension LedgerData {
             }
             entry.kind = .transfer
         case .cardBill:
+            entry.type = .cardBill
             entry.counting = .exclude
             if remember, canRemember(item), !rules.contains(where: { $0.trimmedKeyword == entry.merchant && $0.accountID == item.accountID }) {
                 rules.append(ExclusionRule(
                     accountID: item.accountID, direction: .outgoing, keyword: entry.merchant, action: .exclude))
             }
         case .plan: entry.planID = item.relatedID
+        // 카드값이 아니라고 했으므로 지출로 센다.
+        case .record where entry.type == .cardBill: entry.type = .withdrawal
         default: break
         }
         if entry.kind == .transfer || entry.kind == .income { entry.categoryID = nil }
@@ -447,8 +472,21 @@ extension LedgerData {
         if isChargeCancel(item), let account = prepaid(item.accountID), let face = item.amount {
             return chargeCancelEntry(account, paid: account.price(of: face), face: face, at: item.date)
         }
-        return LedgerEntry(date: item.date, kind: item.kind, amount: item.amount ?? 0, merchant: item.merchant,
-                    categoryID: rememberedCategory(for: item.merchant), accountID: item.accountID, isAuto: true)
+        var entry = LedgerEntry(date: item.date, kind: item.kind, amount: item.amount ?? 0, merchant: item.merchant,
+                                accountID: item.accountID, isAuto: true,
+                                bankMove: item.type?.isBankMove == true ? true : nil, type: item.type)
+        if item.kind != .income { classify(&entry) }
+        return entry
+    }
+
+    /// 가게 이름으로 분류를 고른다. 체크카드는 결제해도 "출금"으로 알리므로, 아는 가게면 결제로 본다.
+    private func classify(_ entry: inout LedgerEntry) {
+        guard entry.type != .sent, entry.type != .cash, entry.type != .cardBill else {
+            entry.categoryID = rememberedCategory(for: entry.merchant, pickedOnly: true)
+            return
+        }
+        entry.categoryID = suggestedCategory(for: entry.merchant)
+        if entry.type == .withdrawal, entry.categoryID != nil { entry.type = .payment }
     }
 
     // MARK: 찾기
@@ -482,6 +520,17 @@ extension LedgerData {
         let a = a.replacingOccurrences(of: " ", with: "").lowercased()
         let b = b.replacingOccurrences(of: " ", with: "").lowercased()
         return a == b || (min(a.count, b.count) >= 2 && (a.contains(b) || b.contains(a)))
+    }
+
+    /// 90일 안에 같은 가게에서 결제했고, 아직 돌려받지 않은 돈이 취소 금액 이상 남은 거래.
+    private func partlyRefundable(_ refund: LedgerEntry) -> LedgerEntry? {
+        let back = Dictionary(grouping: entries.filter { $0.refundOf != nil }, by: \.refundOf!)
+            .mapValues { $0.reduce(0) { $0 + $1.faceValue } }
+        return entries.filter { entry in
+            entry.kind == .expense && entry.faceValue - (back[entry.id] ?? 0) >= refund.amount
+                && entry.date <= refund.date && refund.date.timeIntervalSince(entry.date) <= 90 * 86_400
+                && !entry.merchant.isEmpty && !refund.merchant.isEmpty && Self.sameName(entry.merchant, refund.merchant)
+        }.max { $0.date < $1.date }
     }
 
     /// 90일 안에 같은 금액으로 결제했고 아직 취소되지 않은 거래.

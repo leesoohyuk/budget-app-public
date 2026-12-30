@@ -48,20 +48,19 @@ final class AutoRecorderTests: XCTestCase {
             ("홍길동님이 5,000원을 보냈어요", 5_000, .income, "홍길동"),
             ("홍길동님이 회원님께 5,000원을 보냈어요", 5_000, .income, "홍길동"),
             ("홍길동님에게 5,000원을 보냈어요", 5_000, .expense, "홍길동"),
-            ("회원님이 홍길동님께 5,000원을 보냈어요", 5_000, .expense, "회원"),
+            ("회원님이 홍길동님께 5,000원을 보냈어요", 5_000, .expense, "홍길동"),
             ("예시카드 20,000원 승인 전기차충전소", 20_000, .expense, "전기차충전소"),
             // 취소는 끝났고 돈만 나중에 돌아오는 알림
             ("동네카페 15,000원 결제 취소 (2~3일 후 환불예정)", 15_000, .cancel, "동네카페"),
             ("동네카페 29,000원 결제 취소 완료 (3일 내 환불 예정)", 29_000, .cancel, "동네카페"),
-            ("예시카드 25,000원 일시불 온라인몰 (청구할인 적용)", 25_000, .unknown, "온라인몰"),
+            ("예시카드 25,000원 일시불 온라인몰 (청구할인 적용)", 25_000, .expense, "온라인몰"),
             ("동네카페 5,500원 결제\n결제일시 12/29 13:05", 5_500, .expense, "동네카페"),
             ("예시카드 15,000원 승인 동네카페 누적금액 450,000원", 15_000, .expense, "동네카페"),
-            ("이번달 첫 결제! 동네카페 5,500원 승인", 5_500, .expense, "이번달 첫 동네카페"),
-            // 안내 같지만 돈이 움직였다는 말도 있으면 확인함으로
-            ("동네카페 5,500원 결제 완료! 다음에 결제하면 할인 쿠폰", 5_500, .unknown, "동네카페 다음에 쿠폰"),
-            ("5,500원 결제 알려드립니다", 5_500, .expense, "알려드립니다"),
+            ("이번달 첫 결제! 동네카페 5,500원 승인", 5_500, .expense, "동네카페"),
+            ("동네카페 5,500원 결제 완료! 다음에 결제하면 할인 쿠폰", 5_500, .expense, "동네카페"),
+            ("5,500원 결제 알려드립니다", 5_500, .expense, ""),
             ("5,000원 할인받고 45,000원 결제", 45_000, .expense, ""),
-            ("동네카페 1만 5000원 결제", nil, .unknown, "동네카페 1만"),
+            ("동네카페 1만 5000원 결제", 15_000, .expense, "동네카페"),
             ("해외결제 USD 12.00 승인", nil, .unknown, "해외결제 USD"),
         ]
         for (text, amount, kind, merchant) in cases {
@@ -402,6 +401,7 @@ final class AutoRecorderTests: XCTestCase {
         }
     }
 
+    #if canImport(UIKit)
     /// 기록을 늦게 읽어 잠금 설정이 나중에 켜져도, 본인 확인 없이는 열리지 않는다.
     @MainActor
     func testLockOpensOnlyAfterCheckInSameVisit() {
@@ -416,6 +416,7 @@ final class AutoRecorderTests: XCTestCase {
         lock.open(lock.visit)
         XCTAssertTrue(lock.unlocked)
     }
+    #endif
 
     // MARK: 파일
 
@@ -430,6 +431,7 @@ final class AutoRecorderTests: XCTestCase {
         XCTAssertEqual(old.version, LedgerData.currentVersion)
     }
 
+    #if canImport(UIKit)
     /// 단축어가 부르는 길을 그대로 지나가도 가계부에 한 번만 남는지 본다.
     @MainActor
     func testRecorderWritesSharedLedger() async throws {
@@ -439,9 +441,10 @@ final class AutoRecorderTests: XCTestCase {
         try await NoticeRecorder.run("한빛\n동네카페에서 5,500원 결제했어요", pretend: true)
         XCTAssertTrue(store.data.entries.isEmpty)
         let message = try await NoticeRecorder.run("한빛\n동네카페에서 5,500원 결제했어요")
-        XCTAssertEqual(message, "기록함", "단축어에 남은 돈을 돌려주지 않는다")
+        XCTAssertEqual(message, "기록함 · 결제 · 카페·간식", "단축어에 남은 돈을 돌려주지 않는다")
         XCTAssertEqual(LedgerStore().data.entries.map(\.amount), [5_500], "파일에도 저장됨")
-        XCTAssertEqual(ProbeStore.load().first?.note, "기록함")
+        XCTAssertEqual(ProbeStore.load().first?.note, message)
         await PaymentDisplay.endAll()
     }
+    #endif
 }

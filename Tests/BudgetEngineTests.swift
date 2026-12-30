@@ -38,9 +38,8 @@ final class BudgetEngineTests: XCTestCase {
         XCTAssertEqual(summary.free, 800_000)
         XCTAssertEqual(summary.remaining, 500_000)
         XCTAssertEqual(summary.daysLeft, 10)
-        XCTAssertEqual(summary.suggestedDaily, 50_000)
         XCTAssertEqual(summary.categories.prefix(4).map(\.budget), [320_000, 120_000, 200_000, 160_000])
-        XCTAssertNil(summary.dailyLeft, "하루 예산 0원은 설정 안 함")
+        XCTAssertEqual(summary.dailyLeft, 50_000, "한도를 정하지 않으면 남은 돈을 남은 날로 나눈다")
     }
 
     func testDailyBudgetDistinguishesZeroLeftFromNotSet() {
@@ -189,6 +188,7 @@ final class BudgetEngineTests: XCTestCase {
         XCTAssertThrowsError(try LedgerFile.decode(Data("{}".utf8)))
     }
 
+    #if canImport(UIKit)
     func testAmountTyping() {
         var text = ""
         for digit in ["1", "0", "0", "0", "0", "0"] {
@@ -226,13 +226,16 @@ final class BudgetEngineTests: XCTestCase {
         XCTAssertTrue(store.data.settings.lockEnabled)
     }
 
+    #endif
+
     func testCSVEscaping() {
         var data = LedgerData()
         data.entries = [entry(.expense, 5_500, day(2026, 12, 1, 9), "=카페, \"본점\"")]
         let text = String(decoding: LedgerFile.csv(data, timeZone: calendar.timeZone).dropFirst(3), as: UTF8.self)
-        XCTAssertTrue(text.hasSuffix("2026-12-01 09:00,지출,5500,\"'=카페, \"\"본점\"\"\",,,포함,,"), text)
+        XCTAssertTrue(text.hasSuffix("2026-12-01 09:00,결제,5500,\"'=카페, \"\"본점\"\"\",,,포함,,"), text)
     }
 
+    #if canImport(UIKit)
     @MainActor
     func testStoreKeepsBrokenFileAndSavesAcrossLaunches() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -256,4 +259,5 @@ final class BudgetEngineTests: XCTestCase {
         try recovered.restore(from: LedgerFile.encode(example()))
         XCTAssertEqual(LedgerStore(url: url).data.incomes.count, 1)
     }
+    #endif
 }

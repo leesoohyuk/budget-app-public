@@ -35,8 +35,13 @@ struct BudgetSummary {
     var daysLeft: Int
     var categories: [CategoryStatus]
     var uncategorized: Int
-    /// 하루 예산을 정하지 않았으면(0원) nil.
-    var dailyLeft: Int?
+    var weekSpent = 0
+    /// 오늘과 이번 주에 쓸 수 있는 돈. 남은 돈을 남은 날로 나눈 값이고, 직접 정한 한도가 더 작으면 한도를 따른다.
+    /// 수입도 한도도 없으면 계산할 수 없어 nil.
+    var dailyAllowance: Int?
+    var weeklyAllowance: Int?
+    var dailyLeft: Int? { dailyAllowance.map { $0 - todaySpent } }
+    var weeklyLeft: Int? { weeklyAllowance.map { $0 - weekSpent } }
 
     var income: Int { incomes.reduce(extraIncome) { $0 + $1.amount } }
     var fixedTotal: Int { fixed.reduce(0) { $0 + $1.amount } }
@@ -44,12 +49,11 @@ struct BudgetSummary {
     var free: Int { income - fixedTotal - savings }
     var remaining: Int { free - spent }
     var allocated: Int { categories.reduce(0) { $0 + ($1.budget ?? 0) } }
-    var dailyText: String? {
-        dailyLeft.map { $0 >= 0 ? "오늘 \(won($0)) 남음" : "오늘 \(won(-$0)) 초과" }
-    }
-    /// 하루 예산을 정할 때 보여주는 참고 금액.
-    var suggestedDaily: Int { max(0, remaining) / max(1, daysLeft) }
+    var dailyText: String? { dailyLeft.map { "오늘 " + leftText($0) } }
+    var weeklyText: String? { weeklyLeft.map { "이번 주 " + leftText($0) } }
 }
+
+func leftText(_ left: Int) -> String { left >= 0 ? "\(won(left)) 남음" : "\(won(-left)) 초과" }
 
 struct BudgetEngine {
     var data: LedgerData
@@ -107,8 +111,21 @@ struct BudgetEngine {
         switch entry.counting {
         case .include: return true
         case .exclude: return false
-        case .auto: return rule(for: entry) == nil
+        // 카드값은 카드로 결제할 때 이미 셌다.
+        case .auto: return entry.trade != .cardBill && rule(for: entry) == nil
         }
+    }
+
+    /// 월요일부터 일요일까지.
+    func week(containing date: Date) -> Period {
+        let day = calendar.startOfDay(for: date)
+        let passed = (calendar.component(.weekday, from: day) + 5) % 7
+        let monday = calendar.date(byAdding: .day, value: -passed, to: day)!
+        return Period(start: monday, end: calendar.date(byAdding: .day, value: 7, to: monday)!)
+    }
+
+    private func days(_ from: Date, _ to: Date) -> Int {
+        max(1, calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: to).day ?? 1)
     }
 
     // MARK: 합계
@@ -122,6 +139,8 @@ struct BudgetEngine {
         var extraIncome = 0, spent = 0, today = 0, uncategorized = 0
         var byCategory: [UUID: Int] = [:]
         let known = Set(data.categories.map(\.id))
+        let week = week(containing: now)
+        var thisWeek = 0
 
         for entry in data.entries where period.contains(entry.date) && isCounted(entry) {
             if entry.kind == .income {
@@ -140,6 +159,7 @@ struct BudgetEngine {
             }
             spent += signed
             if calendar.isDate(entry.date, inSameDayAs: now) { today += signed }
+            if week.contains(entry.date) { thisWeek += signed }
             if let id = entry.categoryID, known.contains(id) {
                 byCategory[id, default: 0] += signed
             } else {
@@ -153,11 +173,10 @@ struct BudgetEngine {
             }.sorted { ($0.date, $0.item.name) < ($1.date, $1.item.name) }
         }
 
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: period.end).day ?? 1
         var summary = BudgetSummary(
             period: period, incomes: statuses(data.incomes, incomeDates), fixed: statuses(data.fixed, fixedDates),
             extraIncome: extraIncome, savings: data.settings.savings, spent: spent, todaySpent: max(0, today),
-            daysLeft: max(1, days), categories: [], uncategorized: uncategorized, dailyLeft: nil)
+            daysLeft: days(now, period.end), categories: [], uncategorized: uncategorized)
         let base = max(0, summary.free)
         summary.categories = data.categories.map { category in
             let budget: Int? = switch category.mode {
@@ -167,10 +186,46 @@ struct BudgetEngine {
             }
             return CategoryStatus(category: category, budget: budget, spent: byCategory[category.id] ?? 0)
         }
-        if data.settings.dailyBudget > 0 {
-            summary.dailyLeft = data.settings.dailyBudget - summary.todaySpent
-        }
+        allow(&summary, at: now, thisWeek: thisWeek, week: week, before: spentBefore(period, in: week))
         return summary
+    }
+
+    /// 한 주가 두 달에 걸치면, 지난달에 속한 날에 쓴 돈.
+    private func spentBefore(_ period: Period, in week: Period) -> Int {
+        guard week.start < period.start else { return 0 }
+        let planned = Set(data.fixed.map(\.id))
+        return data.entries.reduce(0) { sum, entry in
+            guard entry.date >= week.start, entry.date < period.start, entry.kind != .income, isCounted(entry),
+                  entry.planID.map(planned.contains) != true else { return sum }
+            return sum + (entry.kind == .refund ? -entry.amount : entry.amount)
+        }
+    }
+
+    /// 떼어 둘 돈과 고정 지출을 뺀 나머지를 남은 날로 나눠 하루와 1주일에 쓸 돈을 정한다.
+    private func allow(_ summary: inout BudgetSummary, at now: Date, thisWeek: Int, week: Period, before: Int) {
+        let period = summary.period, settings = data.settings
+        let planned = summary.income > 0
+        summary.weekSpent = max(0, thisWeek)
+
+        // 주가 시작할 때 남아 있던 돈을 그때부터 월말까지로 나눈다. 쓰는 동안 기준이 흔들리지 않는다.
+        if planned {
+            let start = max(week.start, period.start), end = min(week.end, period.end)
+            summary.weeklyAllowance = max(0, summary.remaining + summary.weekSpent)
+                * days(start, end) / days(start, period.end)
+        }
+        if settings.weeklyBudget > 0 {
+            summary.weeklyAllowance = min(summary.weeklyAllowance ?? .max, settings.weeklyBudget - before)
+        }
+
+        if planned { summary.dailyAllowance = max(0, summary.remaining + summary.todaySpent) / summary.daysLeft }
+        if settings.dailyBudget > 0 {
+            summary.dailyAllowance = min(summary.dailyAllowance ?? .max, settings.dailyBudget)
+        }
+        // 이번 주에 남은 돈을 넘지 않게, 남은 요일로 나눈 값도 지킨다.
+        if let left = summary.weeklyLeft {
+            let share = max(0, left + summary.todaySpent) / min(days(now, week.end), summary.daysLeft)
+            summary.dailyAllowance = min(summary.dailyAllowance ?? share, share)
+        }
     }
 
     private func dates(of items: [PlanItem], in period: Period) -> [UUID: Date] {
