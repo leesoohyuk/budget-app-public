@@ -154,11 +154,16 @@ jobs:
              fi
              sleep 20; done) > "$OUT/mac.txt" 2>&1 &
           MONITOR=$!
-          limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
-            -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
-            -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance ${ALLOWANCE:-420} -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
-          CODE=$?
+          # 테스트를 시작하기도 전에 가상 아이폰이 굳는 때가 있다. 그때만 한 번 더 한다. 테스트가 실패한 것은 다시 하지 않는다.
+          for TRY in 1 2; do
+            limit "$LIMIT" xcodebuild test-without-building -project Budget.xcodeproj -scheme Budget "${@/#/-only-testing:}" \
+              -destination "id=$SIM" -derivedDataPath build/test -resultBundlePath "$OUT.xcresult" \
+              -parallel-testing-enabled NO -collect-test-diagnostics never \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance ${ALLOWANCE:-420} -maximum-test-execution-time-allowance ${ALLOWANCE:-420} > "$OUT/log.txt" 2>&1
+            CODE=$?
+            [ $TRY = 1 ] && [ $CODE != 0 ] && grep -q "never finished bootstrapping" "$OUT/log.txt" && ! grep -q "Test Case" "$OUT/log.txt" || break
+            echo "준비하다 멈춰 다시 시작"; cp "$OUT/log.txt" "$OUT/log-first.txt"; rm -rf "$OUT.xcresult"; sleep 20
+          done
           kill $MONITOR $PUSHER; tail -120 "$OUT/mac.txt"
           grep -E "error:|Test Case|RESULT|Executed" "$OUT/log.txt" | grep -v IDESchemeAction
           [ $CODE = 142 ] && { echo "제한 시간을 넘겨 끊음"; tail -5 "$OUT/log.txt"; limit 30 xcrun simctl io "$SIM" screenshot "$OUT/stuck.png"; }
