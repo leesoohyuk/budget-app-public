@@ -401,6 +401,14 @@ final class AutoRecorderTests: XCTestCase {
         }
     }
 
+    /// 단축어를 직접 실행하면 내용이 비어 온다. 가계부는 그대로여야 한다.
+    func testEmptyNotice() {
+        var data = LedgerData()
+        let before = data
+        XCTAssertEqual(data.receive("\n\n ", app: "").status, .ignored)
+        XCTAssertEqual(data, before)
+    }
+
     #if canImport(UIKit)
     /// 기록을 늦게 읽어 잠금 설정이 나중에 켜져도, 본인 확인 없이는 열리지 않는다.
     @MainActor
@@ -468,14 +476,6 @@ final class AutoRecorderTests: XCTestCase {
 
     #if canImport(UIKit)
     /// 앱에 든 단축어가 서명된 파일인지, 다른 앱 ID에는 건네주지 않는지 본다.
-    /// 단축어를 직접 실행하면 내용이 비어 온다. 가계부는 그대로여야 한다.
-    func testEmptyNotice() {
-        var data = LedgerData()
-        let before = data
-        XCTAssertEqual(data.receive("\n\n ", app: "").status, .ignored)
-        XCTAssertEqual(data, before)
-    }
-
     func testShortcutFile() throws {
         let file = try ShortcutFile.url()
         XCTAssertEqual(file.lastPathComponent, "결제 알림 기록.shortcut")
