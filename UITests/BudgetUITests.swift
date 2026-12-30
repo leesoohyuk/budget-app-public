@@ -456,6 +456,140 @@ final class BudgetUITests: XCTestCase {
         for _ in 0..<10 where same.count > (name == confirm ? 1 : 0) { Thread.sleep(forTimeInterval: 0.5) }
     }
 
+    // MARK: 정해 둔 흐름을 벗어난 사용
+
+    private func openEditor(amount typed: String, name: String = "") {
+        app.buttons["addEntry"].tap()
+        let amount = app.textFields["amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 10), "거래 추가 창이 열리지 않음")
+        amount.tap(); amount.typeText(typed)
+        guard !name.isEmpty else { return }
+        let merchant = app.textFields["merchant"]
+        merchant.tap(); merchant.typeText(name)
+    }
+
+    private func reopen() {
+        app.terminate()
+        launch([])
+        _ = label("remaining")
+    }
+
+    /// 입력칸에 코드, 이모지, 아주 큰 수, 빈칸을 넣는다.
+    func testWeirdInput() {
+        launch(["-reset", "-demo"])
+        let code = "'; DROP TABLE x; <b>%@</b> {\"a\":1} 🐷"
+        openEditor(amount: "a-5.5e0<0>x", name: code)
+        XCTAssertEqual(app.textFields["amount"].value as? String, "5,500", "숫자만 남아야 한다")
+        shot("w1-code")
+        app.buttons["save"].tap()
+        XCTAssertEqual(label("remaining"), "494,500원")
+
+        openEditor(amount: "0", name: "zero")
+        XCTAssertFalse(app.buttons["save"].isEnabled, "0원은 저장할 수 없다")
+        app.buttons["취소"].firstMatch.tap()
+
+        openEditor(amount: String(repeating: "9", count: 20), name: String(repeating: "long", count: 40))
+        XCTAssertEqual(app.textFields["amount"].value as? String, "999,999,999,999", "가장 큰 금액에서 멈춘다")
+        app.buttons["save"].tap()
+        XCTAssertEqual(label("remaining"), "-999,999,505,499원")
+        shot("w2-huge")
+
+        tab("계획")
+        app.buttons["수입 추가"].tap()
+        let name = app.textFields["planName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap(); name.typeText("   ")
+        let planAmount = app.textFields["planAmount"]
+        planAmount.tap(); planAmount.typeText("1000")
+        XCTAssertFalse(app.buttons["savePlan"].isEnabled, "빈칸만 있는 이름은 저장할 수 없다")
+        app.buttons["취소"].firstMatch.tap()
+
+        tab("내역")
+        let search = app.searchFields.firstMatch
+        if !search.waitForExistence(timeout: 3) { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap(); search.typeText("[(.*+?\\")
+        XCTAssertTrue(app.staticTexts["찾은 거래가 없습니다."].waitForExistence(timeout: 5))
+        shot("w3-search")
+
+        reopen()
+        XCTAssertEqual(label("remaining"), "-999,999,505,499원", "껐다 켜도 그대로여야 한다")
+        tab("내역")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "DROP TABLE")).firstMatch.waitForExistence(timeout: 5))
+        shot("w4-reopened")
+    }
+
+    /// 입력하거나 저장하거나 지우는 도중에 앱을 강제로 끄고, 홈으로 나갔다 오고, 뒤로 간다.
+    func testInterruptions() {
+        launch(["-reset", "-demo"])
+        openEditor(amount: "5500", name: "half")
+        reopen()
+        XCTAssertEqual(label("remaining"), "500,000원", "쓰다 만 거래는 기록되지 않는다")
+
+        openEditor(amount: "5500", name: "saved")
+        app.buttons["save"].tap()
+        reopen()
+        XCTAssertEqual(label("remaining"), "494,500원", "저장을 누르자마자 꺼도 한 번만 기록된다")
+
+        openEditor(amount: "1000", name: "twice")
+        app.buttons["save"].doubleTap()
+        XCTAssertEqual(label("remaining"), "493,500원", "저장을 두 번 눌러도 한 번만 기록된다")
+
+        openEditor(amount: "2000", name: "stay")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        XCTAssertTrue(app.textFields["amount"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["amount"].value as? String, "2,000", "나갔다 와도 쓰던 내용이 남는다")
+        XCTAssertEqual(app.textFields["merchant"].value as? String, "stay")
+        shot("i1-back")
+        app.buttons["취소"].firstMatch.tap()
+        XCTAssertEqual(label("remaining"), "493,500원", "취소하면 기록되지 않는다")
+
+        tab("내역")
+        tapRow("영화관")
+        app.buttons["거래 지우기"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["지우기"].firstMatch.waitForExistence(timeout: 5))
+        shot("i2-asking")
+        reopen()
+        XCTAssertEqual(label("remaining"), "493,500원", "확인 창에서 끄면 지워지지 않는다")
+
+        // 설정 안쪽 화면을 열어 둔 채 탭을 빠르게 오가고 화면 왼쪽을 밀어 뒤로 간다.
+        tab("설정")
+        app.buttons["카드·통장"].tap()
+        XCTAssertTrue(app.buttons["카드·통장 추가"].waitForExistence(timeout: 5))
+        for name in ["홈", "내역", "계획", "확인함", "설정", "홈", "설정"] { tab(name) }
+        XCTAssertTrue(app.buttons["카드·통장 추가"].waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(app.buttons["예외 규칙"].waitForExistence(timeout: 5), "왼쪽을 밀면 설정으로 돌아간다")
+    }
+
+    /// 쓰던 창을 실수로 아래로 밀어도 내용이 말없이 사라지면 안 된다.
+    func testSwipeAwayKeepsDraft() {
+        launch(["-reset", "-demo"])
+        openEditor(amount: "5500", name: "swipe")
+        app.navigationBars["거래 추가"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        Thread.sleep(forTimeInterval: 2)
+        shot("i3-swiped")
+        XCTAssertTrue(app.textFields["amount"].exists, "쓰던 내용이 있으면 아래로 밀어도 창이 닫히지 않는다")
+    }
+
+    /// 저장에 실패하면 이유를 알려 주고 쓰던 내용을 남긴다.
+    func testSaveFailureIsShown() {
+        launch(["-save-fails"])
+        openEditor(amount: "5500", name: "fail")
+        app.buttons["save"].tap()
+        let alert = app.alerts["확인해 주세요"]
+        let shown = alert.waitForExistence(timeout: 8)
+        shot("i4-failed")
+        XCTAssertTrue(shown, "저장하지 못했다고 알려야 한다")
+        alert.buttons["확인"].tap()
+        XCTAssertEqual(app.textFields["amount"].value as? String, "5,500", "쓰던 내용은 남아야 한다")
+    }
+
     /// 빈 앱에서 시작해 수입, 지출, 하루 한도를 넣고 껐다 켜도 남는지 본다.
     func testFirstUseFlow() {
         launch(["-reset"])

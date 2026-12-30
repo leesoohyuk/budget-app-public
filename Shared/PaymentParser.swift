@@ -271,7 +271,7 @@ enum PaymentParser {
             text = text.replacingOccurrences(of: "캐시백|적립금", with: " ", options: .regularExpression)
         }
         var found: [Int] = []
-        let pattern = #"((?:잔액|잔여|누적|한도|할인|적립|캐시백|포인트|수수료|정가|원가|주문|가능|최대|최소)(?: ?금액)?[은이]?|이번 ?달(?! ?첫)[^0-9\n]*|지난 ?[주달][^0-9\n]*)?[ :]*(?<![0-9,.])([0-9][0-9,]*) ?원( ?(적립|할인|캐시백|쿠폰))?"#
+        let pattern = #"((?:잔액|잔여|누적|한도|할인|적립|캐시백|포인트|수수료|정가|원가|주문|가능|최대|최소)(?: ?금액)?[은이]?|이번 ?달(?! ?첫)[^0-9\n]*|지난 ?[주달][^0-9\n]*)?[ :]*(?<![0-9,.])(?<![0-9][eE])([0-9][0-9,]*) ?원( ?(적립|할인|캐시백|쿠폰))?"#
         for match in all(text, pattern) where match[1] == nil && match[3] == nil {
             guard let value = match[2].flatMap(number), (1...LedgerData.maxAmount).contains(value), !found.contains(value) else { continue }
             found.append(value)

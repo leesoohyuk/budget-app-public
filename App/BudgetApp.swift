@@ -21,7 +21,9 @@ extension LedgerStore {
         // 화면 테스트는 실제 기록과 다른 파일을 쓴다.
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-uitest") {
-            let url = URL.temporaryDirectory.appendingPathComponent("uitest-ledger.json")
+            // 저장 공간이 없을 때처럼 저장이 실패하는 경우는 없는 폴더에 쓰게 해서 흉내 낸다.
+            let url = URL.temporaryDirectory.appendingPathComponent(
+                arguments.contains("-save-fails") ? "no-such-folder/ledger.json" : "uitest-ledger.json")
             if arguments.contains("-reset") { try? FileManager.default.removeItem(at: url) }
             let store = LedgerStore(url: url)
             if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
