@@ -315,16 +315,25 @@ final class BudgetUITests: XCTestCase {
         let target = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 30), "메뉴에 단축어 앱이 나와야 한다")
         target.tap()
-        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 60), "단축어 앱이 열려야 한다")
-        for index in 0..<4 {
-            Thread.sleep(forTimeInterval: 12)
+        // 추가 화면이 단축어 앱에 뜨는지 이 앱 위에 뜨는지 모르므로 둘 다 살핀다.
+        let add = NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")
+        var added = false
+        for index in 0..<10 {
+            Thread.sleep(forTimeInterval: 8)
             shot("k5-add\(index)")
-            let go = shortcuts.buttons.matching(NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")).firstMatch
-            if go.exists, go.isHittable { print("RESULT 누름 \(go.label)"); go.tap() }
+            print("RESULT \(index) 단축어 앱 상태 \(shortcuts.state.rawValue) 가계부 상태 \(app.state.rawValue)")
+            if added { break }
+            let host = shortcuts.state == .runningForeground ? shortcuts : app
+            let go = host.buttons.matching(add).firstMatch
+            if go.exists {
+                let label = go.label
+                go.tap()
+                print("RESULT 누름 \(label)")
+                added = ["단축어 추가", "Add Shortcut"].contains(label)
+            } else if index == 3, host == app, target.exists { target.tap(); print("RESULT 메뉴 다시 누름") }
         }
-        Thread.sleep(forTimeInterval: 10)
-        shot("k6-added")
-        print("TREE 추가한 뒤\n\(shortcuts.debugDescription)")
+        print("TREE 끝\n\((shortcuts.state == .runningForeground ? shortcuts : app).debugDescription)")
+        XCTAssertTrue(added, "단축어 추가 버튼이 나와야 한다")
     }
 
     private func tapRow(_ name: String) {
