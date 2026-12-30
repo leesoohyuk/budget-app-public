@@ -1,3 +1,4 @@
+import UserNotifications
 import LocalAuthentication
 import SwiftUI
 
@@ -26,6 +27,19 @@ extension LedgerStore {
             if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
             if arguments.contains("-notices") { store.update { data in DemoData.notices.forEach { _ = data.receive($0) } } }
             if arguments.contains("-new-app") { store.update { _ = $0.receive("편의점에서 2,300원 결제했어요", app: "com.example.hanbit") } }
+            // 결제 알림을 보내는 앱을 흉내 낸다. 단축어 자동화가 이 알림을 받아 가계부에 기록하는지 본다.
+            if arguments.contains("-send-notice") {
+                Task {
+                    let center = UNUserNotificationCenter.current()
+                    _ = try? await center.requestAuthorization(options: [.alert, .sound])
+                    let content = UNMutableNotificationContent()
+                    content.title = "한빛"
+                    content.body = "동네책방에서 7,000원 결제했어요"
+                    try? await center.add(UNNotificationRequest(
+                        identifier: "send-notice", content: content,
+                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: 15, repeats: false)))
+                }
+            }
             // 재부팅 직후처럼 잠금 설정을 앱이 켜진 뒤에야 읽은 경우를 흉내 낸다.
             if arguments.contains("-late-lock") {
                 Task {

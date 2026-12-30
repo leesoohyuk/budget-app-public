@@ -330,23 +330,46 @@ final class BudgetUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 8)
         shot("k6-added")
         print("TREE 추가한 뒤\n\(shortcuts.debugDescription)")
-        // 추가한 단축어를 열어 알림을 받을 앱을 고른다.
-        func press(_ names: [String]) -> Bool {
-            for name in names {
-                for query in [shortcuts.buttons, shortcuts.cells, shortcuts.staticTexts, shortcuts.otherElements] {
-                    let one = query.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
-                    if one.exists, one.isHittable { one.tap(); print("RESULT 누름 \(name)"); return true }
-                }
-            }
-            print("RESULT 못 찾음 \(names)")
-            return false
-        }
-        for (index, names) in [["결제 알림 기록"], ["편집", "편집기"], ["앱"], ["가계부"], ["추가"], ["미리 알림"], ["완료", "확인"]].enumerated() {
-            _ = press(names)
+        // 편집 화면에서 알림을 받을 앱을 두 개 고른다.
+        func step(_ element: XCUIElement, _ name: String) {
+            let found = element.waitForExistence(timeout: 20)
+            if found { element.tap() }
             Thread.sleep(forTimeInterval: 5)
-            shot("k7-step\(index)")
-            print("TREE 단계 \(index)\n\(shortcuts.debugDescription)")
+            shot("k7-\(name)")
+            print("RESULT \(name) \(found ? "누름" : "없음")\nTREE \(name)\n\(shortcuts.debugDescription)")
+            XCTAssertTrue(found, name)
         }
+        func row(_ name: String) -> XCUIElement {
+            shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN {9, 48, 75}", name)).firstMatch
+        }
+        step(shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch, "1edit")
+        step(shortcuts.buttons["enum"].firstMatch, "2apps")
+        step(row("가계부"), "3first")
+        step(shortcuts.buttons["_array_add_"].firstMatch, "4plus")
+        step(row("미리 알림"), "5second")
+        shortcuts.buttons["BackButton"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 4)
+        shot("k8-done")
+
+        // 가계부가 결제 알림을 보내는 앱인 척한다. 단축어가 받아서 기록해야 한다.
+        launch(["-reset", "-demo", "-send-notice"])
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
+        if allow.waitForExistence(timeout: 8) { allow.tap() }
+        XCUIDevice.shared.press(.home)
+        for index in 0..<4 {
+            Thread.sleep(forTimeInterval: 12)
+            shot("k9-wait\(index)")
+            // 처음에는 실행해도 되는지 아이폰이 물을 수 있다.
+            let yes = springboard.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Always Allow', '허용', '항상 허용', 'Run', '실행'}")).firstMatch
+            if yes.exists, yes.isHittable { print("RESULT 물음에 답함 \(yes.label)"); yes.tap() }
+        }
+        app.activate()
+        app.tabBars.buttons["내역"].tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("k10-ledger")
+        let recorded = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '동네책방'")).firstMatch
+        XCTAssertTrue(recorded.waitForExistence(timeout: 10), "알림이 단축어를 거쳐 기록되어야 한다")
     }
 
     private func tapRow(_ name: String) {

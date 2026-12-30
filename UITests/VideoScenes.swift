@@ -598,15 +598,60 @@ final class VideoScenes: XCTestCase {
         notice("@com.example.hanbit\n동네책방에서 7,000원 결제했어요", expect: "기록함")
         tab("내역")
         say("알림 글에 은행 이름이 없어도 다라뱅크로 기록했습니다.", 4)
+    }
+
+    /// 단축어 앱을 한국어로 미리 켜서 첫 안내와 준비를 마친다.
+    private func warmShortcuts() -> XCUIApplication {
+        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+        shortcuts.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        shortcuts.launch()
+        if shortcuts.buttons["계속"].waitForExistence(timeout: 40) { shortcuts.buttons["계속"].tap() }
+        Thread.sleep(forTimeInterval: 60)
+        return shortcuts
+    }
+
+    func test25Install() {
+        let shortcuts = warmShortcuts()
+        scene("05", "버튼 하나로 단축어 받기")
         tab("설정"); pressRow("단축어 설정")
         let button = app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }
         guard let button else { return XCTFail("단축어 설정 버튼 없음") }
         press(button, "단축어 설정")
-        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 60))
-        // 처음 여는 단축어 앱은 준비에 시간이 걸린다.
-        Thread.sleep(forTimeInterval: 25)
-        say("단축어 앱으로 넘어갔습니다. 받을 주소가 아직 없어 새로 만드는 화면이 열립니다.", 6)
+        let target = app.cells.matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 40), "메뉴 없음")
+        say("받을 앱을 고르는 메뉴입니다. 단축어를 누릅니다.", 8)
+        for _ in 0..<4 where shortcuts.state != .runningForeground {
+            if target.exists { press(target, "단축어") }
+            _ = shortcuts.wait(for: .runningForeground, timeout: 20)
+        }
+        let add = shortcuts.buttons["단축어 추가"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 없음")
+        say("단축어 앱이 열리고 이 단축어를 추가할지 묻습니다.", 4)
+        press(add, "단축어 추가")
+        press(shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch, "편집")
+        say("동작과 알림 자동화는 이미 들어 있습니다. 흐린 글씨 ‘앱’만 고르면 됩니다.", 5)
+        press(shortcuts.buttons["enum"].firstMatch, "앱")
+        func row(_ name: String) -> XCUIElement {
+            shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN {9, 48, 75}", name)).firstMatch
+        }
+        press(row("가계부"), "가계부")
+        say("결제 알림을 보내는 앱을 고릅니다. 가상 아이폰에는 은행 앱이 없어 가계부를 대신 골랐습니다.", 5)
+        press(shortcuts.buttons["_array_add_"].firstMatch, "+")
+        press(row("미리 알림"), "미리 알림")
+        say("+를 누르면 앱을 더 넣을 수 있습니다. 설정은 여기까지입니다.", 5)
+    }
+
+    func test26Automatic() {
+        scene("06", "알림이 오면 저절로 기록", ["-reset", "-demo", "-send-notice"])
+        let allow = home.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCUIDevice.shared.press(.home)
+        say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 40)
+        app.activate()
+        tab("내역")
+        let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '동네책방'")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 20), "기록되지 않음")
+        say("앱을 열지 않았는데 단축어가 알림을 받아 가계부에 기록했습니다.", 5)
     }
 }
