@@ -417,6 +417,7 @@ final class BudgetUITests: XCTestCase {
 
     /// 홈 화면에서 결제 알림을 받고, 가계부를 열어 기록됐는지 본다.
     private func arrives(_ shop: String, _ amount: Int) -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 3)
         sendNotice(shop, amount)
