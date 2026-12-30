@@ -293,6 +293,12 @@ final class BudgetUITests: XCTestCase {
 
     /// 처음 보는 앱의 알림을 카드·통장에 잇고, 단축어 앱으로 넘어간다.
     func testShortcutSetup() {
+        // 단축어 앱을 한국어로 먼저 켜 두고 첫 안내를 넘긴다.
+        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+        shortcuts.launchArguments = ["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        shortcuts.launch()
+        if shortcuts.buttons["계속"].waitForExistence(timeout: 40) { shortcuts.buttons["계속"].tap() }
+        Thread.sleep(forTimeInterval: 30)
         launch(["-reset", "-demo", "-new-app"])
         let ask = app.buttons["새 앱 1개의 카드·통장 고르기"].firstMatch
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
@@ -308,32 +314,39 @@ final class BudgetUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }?.tap()
         // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
-        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        Thread.sleep(forTimeInterval: 5)
-        shot("k4-menu")
-        print("TREE 메뉴\n\(app.debugDescription)")
-        let target = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
+        let target = app.cells.matching(NSPredicate(format: "label IN {'단축어', 'Shortcuts'}")).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 30), "메뉴에 단축어 앱이 나와야 한다")
-        target.tap()
-        // 추가 화면이 단축어 앱에 뜨는지 이 앱 위에 뜨는지 모르므로 둘 다 살핀다.
-        let add = NSPredicate(format: "label IN {'계속', 'Continue', '단축어 추가', 'Add Shortcut'}")
-        var added = false
-        for index in 0..<10 {
-            Thread.sleep(forTimeInterval: 8)
-            shot("k5-add\(index)")
-            print("RESULT \(index) 단축어 앱 상태 \(shortcuts.state.rawValue) 가계부 상태 \(app.state.rawValue)")
-            if added { break }
-            let host = shortcuts.state == .runningForeground ? shortcuts : app
-            let go = host.buttons.matching(add).firstMatch
-            if go.exists {
-                let label = go.label
-                go.tap()
-                print("RESULT 누름 \(label)")
-                added = ["단축어 추가", "Add Shortcut"].contains(label)
-            } else if index == 3, host == app, target.exists { target.tap(); print("RESULT 메뉴 다시 누름") }
+        let add = shortcuts.buttons.matching(NSPredicate(format: "label IN {'단축어 추가', 'Add Shortcut'}")).firstMatch
+        // 메뉴가 다 뜨기 전에 누르면 무시되므로 기다렸다가 누르고, 안 열리면 다시 누른다.
+        for _ in 0..<4 where shortcuts.state != .runningForeground {
+            Thread.sleep(forTimeInterval: 10)
+            shot("k4-menu")
+            if target.exists { target.tap() }
+            _ = shortcuts.wait(for: .runningForeground, timeout: 20)
         }
-        print("TREE 끝\n\((shortcuts.state == .runningForeground ? shortcuts : app).debugDescription)")
-        XCTAssertTrue(added, "단축어 추가 버튼이 나와야 한다")
+        XCTAssertTrue(add.waitForExistence(timeout: 60), "단축어 추가 버튼이 나와야 한다")
+        shot("k5-add")
+        add.tap()
+        Thread.sleep(forTimeInterval: 8)
+        shot("k6-added")
+        print("TREE 추가한 뒤\n\(shortcuts.debugDescription)")
+        // 추가한 단축어를 열어 알림을 받을 앱을 고른다.
+        func press(_ names: [String]) -> Bool {
+            for name in names {
+                for query in [shortcuts.buttons, shortcuts.cells, shortcuts.staticTexts, shortcuts.otherElements] {
+                    let one = query.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
+                    if one.exists, one.isHittable { one.tap(); print("RESULT 누름 \(name)"); return true }
+                }
+            }
+            print("RESULT 못 찾음 \(names)")
+            return false
+        }
+        for (index, names) in [["결제 알림 기록"], ["편집", "편집기"], ["앱"], ["가계부"], ["추가"], ["미리 알림"], ["완료", "확인"]].enumerated() {
+            _ = press(names)
+            Thread.sleep(forTimeInterval: 5)
+            shot("k7-step\(index)")
+            print("TREE 단계 \(index)\n\(shortcuts.debugDescription)")
+        }
     }
 
     private func tapRow(_ name: String) {
