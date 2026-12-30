@@ -85,6 +85,10 @@ extension LedgerData {
     /// 확실하면 거래로 기록하고, 애매하면 확인함에 넣는다.
     mutating func receive(_ raw: String, account name: String? = nil, at now: Date = Date(),
                           calendar: Calendar? = nil) -> AutoResult {
+        // 단축어를 직접 실행하면 알림이 없어 내용이 비어 있다. 확인함에 빈 항목을 남기지 않는다.
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return AutoResult(status: .ignored, title: "연결 확인", amount: nil, note: "연결됐습니다. 결제 알림이 오면 저절로 기록합니다.")
+        }
         var engine = BudgetEngine(data: self)
         if let calendar { engine.calendar = calendar }
         var source = findAccount(named: name, in: raw)

@@ -366,23 +366,27 @@ final class BudgetUITests: XCTestCase {
         step(row("가계부"), "3first")
         step(shortcuts.buttons["_array_add_"].firstMatch, "4plus")
         step(row("미리 알림"), "5second")
-        // 받은 단축어의 자동화는 꺼진 채로 들어온다. 켜는 스위치를 차례로 찾는다.
+        // 받은 단축어의 자동화는 꺼진 채로 들어온다. 화살표를 눌러 펼치고 토글을 켠다.
         let off = shortcuts.staticTexts["자동화가 꺼져 있음"].firstMatch
-        let turnOn = shortcuts.descendants(matching: .any).matching(NSPredicate(
-            format: "elementType IN {9, 40, 48} AND (label CONTAINS '자동화' OR label CONTAINS '활성' OR label CONTAINS '켜')")).firstMatch
-        let places: [(XCUIElement, String)] = [
-            (off, "6banner"),
-            (shortcuts.buttons["확장"].firstMatch, "6expand"),
-            (shortcuts.buttons["동작 옵션"].firstMatch, "6options"),
-        ]
-        for (place, name) in places where off.exists {
-            guard place.isHittable else { print("RESULT \(name) 누를 수 없음"); continue }
-            step(place, name)
-            print("RESULT \(name) 스위치: \(shortcuts.switches.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "")" })")
-            if off.exists, turnOn.exists, turnOn.isHittable { step(turnOn, name + "-on") }
-        }
-        print("RESULT 자동화 \(off.exists ? "꺼짐" : "켜짐")")
+        step(shortcuts.buttons["확장"].firstMatch, "6expand")
+        print("RESULT 스위치: \(shortcuts.switches.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "")" })")
+        let toggle = shortcuts.switches.firstMatch
+        XCTAssertTrue(toggle.exists, "토글 없음")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 4)
+        shot("k7-7toggle")
+        print("TREE 7toggle\n\(shortcuts.debugDescription)")
         XCTAssertFalse(off.exists, "자동화가 켜져야 한다")
+        // 한 번 실행하고, 물어보면 허락한다.
+        step(shortcuts.buttons["재생"].firstMatch, "8run")
+        for index in 0..<4 {
+            let yes = shortcuts.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
+            guard yes.waitForExistence(timeout: 6), yes.isHittable else { break }
+            print("RESULT 물음에 답함 \(yes.label)")
+            yes.tap()
+            Thread.sleep(forTimeInterval: 3)
+            shot("k7-9answer\(index)")
+        }
         shortcuts.buttons["BackButton"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 4)
         shot("k8-done")

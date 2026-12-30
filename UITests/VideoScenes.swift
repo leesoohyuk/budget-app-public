@@ -648,7 +648,23 @@ final class VideoScenes: XCTestCase {
         say("결제 알림을 보내는 앱을 고릅니다. 가상 아이폰에는 은행 앱이 없어 가계부를 대신 골랐습니다.", 5)
         press(shortcuts.buttons["_array_add_"].firstMatch, "+")
         press(row("미리 알림"), "미리 알림")
-        say("+를 누르면 앱을 더 넣을 수 있습니다. 설정은 여기까지입니다.", 5)
+        say("+를 누르면 앱을 더 넣을 수 있습니다.", 4)
+        press(shortcuts.buttons["확장"].firstMatch, "화살표")
+        let toggle = shortcuts.switches.firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 20), "토글 없음")
+        let frame = toggle.frame
+        log("aim", "\(Int(frame.minX + frame.width * 0.9))", "\(Int(frame.midY))", "토글")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        log("tap", "\(Int(frame.minX + frame.width * 0.9))", "\(Int(frame.midY))", "토글")
+        say("‘알림을 수신할 때’ 옆의 화살표를 누르고 토글을 켭니다.", 5)
+        XCTAssertFalse(shortcuts.staticTexts["자동화가 꺼져 있음"].exists, "자동화가 꺼져 있음")
+        press(shortcuts.buttons["재생"].firstMatch, "실행")
+        for _ in 0..<4 {
+            let yes = shortcuts.buttons.matching(NSPredicate(format: "label IN {'허용', '항상 허용', '확인', '완료', 'Allow', 'Always Allow', 'OK', 'Done'}")).firstMatch
+            guard yes.waitForExistence(timeout: 6), yes.isHittable else { break }
+            press(yes, yes.label)
+        }
+        say("오른쪽 아래 실행을 한 번 누르고, 물어보면 확인합니다. 설정은 여기까지입니다.", 5)
     }
 
     func test26Automatic() {
@@ -657,7 +673,8 @@ final class VideoScenes: XCTestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         XCUIDevice.shared.press(.home)
         say("홈 화면에서 결제 알림을 기다립니다. ‘동네책방에서 7,000원 결제했어요’가 옵니다.", 40)
-        app.activate()
+        home.icons["가계부"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         tab("내역")
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '동네책방'")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 20), "기록되지 않음")
