@@ -526,4 +526,73 @@ final class VideoScenes: XCTestCase {
         log("check", "다시 켠 뒤 다음 알림", "시각이 나옴", answers({ next.exists }) ? next.label : "안 나옴")
         say("앱을 다시 켠 뒤의 화면입니다.", 4)
     }
+
+    // MARK: 바뀐 부분만 담는 짧은 영상 (위 장면과 함께 돌리지 않는다)
+
+    /// 지우기를 누르고, 바로 옆에 뜬 확인 창을 보여준다. sure 이면 확인을 누르고 아니면 바깥을 눌러 닫는다.
+    private func ask(_ name: String, then confirm: String, _ note: String, sure: Bool) {
+        let button = app.buttons[name].firstMatch
+        press(button, name)
+        // 뒤에 있는 버튼과 이름이 같을 수 있어, 방금 누른 자리에 있지 않은 것을 고른다.
+        let from = button.frame
+        let same = app.buttons.matching(NSPredicate(format: "label == %@", confirm))
+        var shown: XCUIElement?
+        for _ in 0..<40 where shown == nil {
+            Thread.sleep(forTimeInterval: 0.5)
+            shown = same.allElementsBoundByIndex.first { !$0.frame.isEmpty && abs($0.frame.midY - from.midY) > 5 }
+        }
+        say(note, 4)
+        guard let shown else { return XCTFail("\(name): 확인 창이 뜨지 않음") }
+        if sure { press(shown, confirm) } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+    }
+
+    func test21Savings() {
+        scene("01", "‘떼어 둘 돈’을 ‘저축’으로")
+        remaining("500,000원")
+        say("홈의 계산표에 ‘저축’으로 나옵니다.", 4)
+        tab("계획")
+        say("계획 화면도 ‘저축과 한도’로 바꿨습니다.", 4)
+        press(app.buttons["goals"], "저축과 한도")
+        replace("300000", in: "저축")
+        say("금액을 넣는 칸도 ‘저축’입니다. 계산 방법은 그대로입니다.", 4)
+        press("저장")
+        remaining("400,000원")
+    }
+
+    func test22Delete() {
+        scene("02", "지우기를 누른 자리에서 바로 묻기")
+        tab("내역"); pressRow("교통카드")
+        ask("거래 지우기", then: "지우기", "화면 가운데가 아니라 누른 버튼 바로 옆에 뜹니다.", sure: true)
+        remaining("570,000원")
+        tab("내역"); press("선택"); press("모두 선택")
+        ask("지우기", then: "7개 지우기", "여러 개를 지울 때도 누른 버튼 바로 옆에 뜹니다.", sure: true)
+        remaining("800,000원")
+    }
+
+    func test23Others() {
+        scene("03", "비슷한 확인 창도 모두 같게", ["-reset", "-demo", "-restore"])
+        tab("계획"); pressRow("통신비")
+        ask("지우기", then: "지우기", "고정 지출과 수입 지우기입니다.", sure: true)
+        remaining("600,000원")
+        tab("계획"); pressRow("식비")
+        ask("분류 지우기", then: "지우기", "분류 지우기입니다. 바깥을 누르면 지우지 않고 닫힙니다.", sure: false)
+        press("취소")
+        tab("설정")
+        ask("백업에서 복원", then: "바꾸기", "백업 복원도 같습니다. 영상에서는 파일 고르는 단계를 건너뛰었습니다.", sure: false)
+        press("카드·통장"); pressRow("현금")
+        ask("지우기", then: "지우기", "카드와 통장 지우기입니다.", sure: false)
+        press("닫기")
+        remaining("600,000원")
+    }
+
+    func test24Guide() {
+        scene("04", "단축어 안내를 iOS 27에 맞게")
+        tab("설정"); press("자동 기록 켜는 법")
+        say("iOS 27에서는 자동화를 단축어 안에서 만듭니다. 순서를 거기에 맞췄습니다.", 7)
+        app.swipeUp(velocity: .slow)
+        say("하나를 만든 뒤에는 복제해서 앱과 카드·통장만 바꾸면 됩니다.", 6)
+    }
 }
