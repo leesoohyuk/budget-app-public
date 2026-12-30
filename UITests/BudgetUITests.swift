@@ -343,6 +343,16 @@ final class BudgetUITests: XCTestCase {
             shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN {9, 48, 75}", name)).firstMatch
         }
         step(shortcuts.buttons.matching(NSPredicate(format: "label IN {'편집기', '편집'}")).firstMatch, "1edit")
+        if !shortcuts.buttons["enum"].firstMatch.waitForExistence(timeout: 5) {
+            // 서명 서비스가 자동화를 빼 버린 파일이면 직접 넣는다.
+            print("RESULT 받은 단축어에 자동화가 없음")
+            step(shortcuts.searchFields.firstMatch, "1search")
+            let tip = shortcuts.buttons["Continue"].firstMatch
+            if tip.exists, tip.isHittable { tip.tap() }
+            step(row("자동화"), "1automation")
+            for _ in 0..<5 where !(row("알림").exists && row("알림").isHittable) { shortcuts.swipeUp(velocity: .slow) }
+            step(row("알림"), "1notification")
+        }
         step(shortcuts.buttons["enum"].firstMatch, "2apps")
         step(row("가계부"), "3first")
         step(shortcuts.buttons["_array_add_"].firstMatch, "4plus")

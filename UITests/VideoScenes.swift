@@ -613,7 +613,9 @@ final class VideoScenes: XCTestCase {
     func test25Install() {
         let shortcuts = warmShortcuts()
         scene("05", "버튼 하나로 단축어 받기")
-        tab("설정"); pressRow("단축어 설정")
+        tab("설정")
+        for _ in 0..<4 where !app.buttons["단축어 설정"].exists { app.swipeUp(velocity: .slow); log("scroll") }
+        pressRow("단축어 설정")
         let button = app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }
         guard let button else { return XCTFail("단축어 설정 버튼 없음") }
