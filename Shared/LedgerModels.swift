@@ -101,6 +101,8 @@ struct LedgerEntry: Codable, Equatable, Identifiable {
     var type: EntryType?
     /// 분류를 사람이 직접 골랐는지.
     var picked: Bool?
+    /// 이 거래를 알린 앱. 은행 앱과 여러 은행을 모아 보는 앱이 함께 알릴 수 있다.
+    var apps: [String]?
 }
 
 enum RuleDirection: String, Codable, CaseIterable, Identifiable {

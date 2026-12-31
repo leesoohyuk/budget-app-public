@@ -23,6 +23,9 @@ struct InboxItem: Codable, Equatable, Identifiable {
     /// 같은 결제로 보이는 거래, 또는 예정된 수입·고정 지출.
     var relatedID: UUID?
     var type: EntryType?
+    /// 어느 통장인지 모를 때 고를 수 있는 것들.
+    var candidates: [UUID]?
+    var app: String?
 }
 
 enum InboxChoice: Equatable {
@@ -90,9 +93,18 @@ extension LedgerData {
     mutating func receive(_ raw: String, account name: String? = nil, app: String?, at now: Date = Date()) -> AutoResult {
         let app = String((app ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         let linked = app.isEmpty ? [] : accounts.filter { $0.isLinked(app) }
-        // 한 앱에 통장이 여럿이면 알림에 적힌 이름이나 계좌 끝번호로 고르고, 그래도 모르면 묻는다.
-        let found = linked.count > 1 ? Self.only(linked, in: raw) : linked.first
-        let result = receive(raw, account: found?.name ?? name, unsure: linked.count > 1 && found == nil, at: now)
+        // 한 앱에 카드·통장이 여럿이면 알림에 적힌 이름이나 끝번호로 고르고, 그래도 모르면 짐작하지 않고 묻는다.
+        var found = linked.first, candidates: [UUID] = []
+        if linked.count > 1 || linked.first?.role == nil, !linked.isEmpty {
+            switch subject(of: raw, linked: linked) {
+            case .one(let account): found = account
+            case .none where linked.count == 1: break
+            case .none: candidates = linked.map(\.id)
+            case .unclear:
+                candidates = linked.count > 1 ? linked.map(\.id) : accounts.filter { $0.role != .wallet }.map(\.id)
+            }
+        }
+        let result = receive(raw, account: candidates.isEmpty ? found?.name ?? name : nil, candidates: candidates, from: app, at: now)
         if !app.isEmpty, linked.isEmpty, result.status != .ignored, !newApps.contains(app), newApps.count < 30 { newApps.append(app) }
         return result
     }
@@ -100,10 +112,12 @@ extension LedgerData {
     // MARK: 알림 한 개 처리
 
     /// 확실하면 거래로 기록하고, 애매하면 확인함에 넣는다.
-    mutating func receive(_ raw: String, account name: String? = nil, unsure: Bool = false, at now: Date = Date(),
+    mutating func receive(_ raw: String, account name: String? = nil, candidates: [UUID] = [], from app: String = "",
+                          at now: Date = Date(),
                           calendar: Calendar? = nil) -> AutoResult {
         // 결제 알림은 짧다. 비정상적으로 긴 글이 앱을 멈추게 하지 않도록 자른다.
         let raw = String(raw.prefix(PaymentParser.maxLength))
+        let unsure = !candidates.isEmpty
         // 단축어를 직접 실행하면 알림이 없어 내용이 비어 있다. 확인함에 빈 항목을 남기지 않는다.
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return AutoResult(status: .ignored, title: "연결 확인", amount: nil, note: "연결됐습니다. 결제 알림이 오면 저절로 기록합니다.")
@@ -132,12 +146,14 @@ extension LedgerData {
         }
         var entry = LedgerEntry(
             date: now, kind: kind, amount: parsed.amount ?? 0, merchant: parsed.merchant,
-            accountID: source, isAuto: true, bankMove: parsed.isBankMove ? true : nil, type: parsed.type)
+            accountID: source, isAuto: true, bankMove: parsed.isBankMove ? true : nil, type: parsed.type,
+            apps: app.isEmpty ? nil : [app])
 
         func ask(_ reason: InboxItem.Reason, _ related: UUID? = nil, _ note: String) -> AutoResult {
             inbox.append(InboxItem(
                 date: now, raw: parsed.amount == nil ? PaymentParser.maskedCodes(raw) : raw, reason: reason, amount: parsed.amount, kind: kind, merchant: parsed.merchant,
-                accountID: source, relatedID: related, type: parsed.type))
+                accountID: source, relatedID: related, type: parsed.type,
+                candidates: reason == .account ? candidates : nil, app: app.isEmpty ? nil : app))
             return AutoResult(status: .needsCheck, title: "확인 필요", amount: parsed.amount, note: "확인함: " + note)
         }
         // 놓친 결제나 충전이 있으면 상품권 알림에 적힌 잔액이 계산과 달라진다.
@@ -207,15 +223,38 @@ extension LedgerData {
             }
         }
 
+        // 매달 넣는 돈처럼 고정 지출 이름과 금액이 맞으면 어느 통장에서 나갔는지 몰라도 된다.
+        if unsure, kind == .expense, parsed.isBankMove, parsed.amount != nil,
+           let plan = engine.summary(at: now).fixed.first(where: {
+               ($0.actual ?? 0) == 0 && $0.item.amount == entry.amount && Self.mentions($0.item.name, in: raw)
+           }) {
+            entry.planID = plan.id
+            entry.accountID = plan.item.accountID
+            return keep(plan.item.name, .out, "‘\(plan.item.name)’와 짝지음")
+        }
+        if unsure, let amount = parsed.amount ?? parsed.amounts.max() {
+            parsed.amount = amount
+            return ask(.account, nil, "이 앱의 어느 카드·통장인지 모름")
+        }
+
         guard parsed.kind != .unknown, parsed.amount != nil else {
             return parsed.looksLikeTransfer
                 ? ask(.transfer, nil, "내 돈끼리 옮긴 것일 수 있음") : ask(.unreadable, nil, "금액이나 종류가 확실하지 않음")
         }
 
-        if unsure { return ask(.account, nil, "같은 앱의 어느 통장인지 모름") }
-
         // 상품권은 할인받은 만큼 실제 부담이 적다.
         if kind == .expense { entry = priced(entry) }
+
+        // 은행 앱과 모아 보는 앱이 같은 거래를 알렸다. 같은 앱이 또 알린 것이면 정말 두 번일 수 있어 아래에서 묻는다.
+        if !app.isEmpty, source != nil, !entry.merchant.isEmpty, let index = entries.lastIndex(where: {
+            $0.kind == kind && $0.isAuto == true && $0.accountID == source && $0.faceValue == entry.faceValue
+                && $0.apps?.isEmpty == false && $0.apps?.contains(app) == false
+                && Self.sameName($0.merchant, entry.merchant) && abs($0.date.timeIntervalSince(now)) <= Self.nearby
+        }) {
+            entries[index].apps?.append(app)
+            return AutoResult(status: .recorded, title: entries[index].merchant, amount: entries[index].amount,
+                              note: "같은 거래를 두 앱이 알려서 하나로 합침")
+        }
 
         // 같은 취소를 두 번 알리면 두 번 되돌리지 않는다.
         if kind == .refund, let same = entries.last(where: {
@@ -412,10 +451,8 @@ extension LedgerData {
             return known ? [.plan, .record, .drop] : [.record, .drop]
         case .unreadable: return [.record, .drop]
         case .account:
-            let shared = accounts.filter { account in
-                account.apps?.contains { app in accounts.contains { $0.id != account.id && $0.isLinked(app) } } == true
-            }
-            return shared.isEmpty ? [.record, .drop] : shared.map { .from($0.id) } + [.drop]
+            let known = accounts.filter { item.candidates?.contains($0.id) == true }
+            return known.isEmpty ? [.record, .drop] : known.map { .from($0.id) } + [.drop]
         case .charge:
             let named = vouchers(in: item.raw)
             return (named.isEmpty ? accounts.filter(\.isPrepaid) : named).map { .charge($0.id) } + [.record, .drop]
@@ -434,7 +471,7 @@ extension LedgerData {
         guard choice != .drop, choice != .same else { return }
         // 어느 통장인지 알았으므로 처음부터 다시 처리한다. 예외 규칙과 고정 지출도 그대로 따른다.
         if case .from(let id) = choice {
-            if let account = account(id) { _ = receive(item.raw, account: account.name, at: item.date) }
+            if let account = account(id) { _ = receive(item.raw, account: account.name, from: item.app ?? "", at: item.date) }
             return
         }
         var entry = draft(for: item)
@@ -614,29 +651,102 @@ extension LedgerData {
            }) {
             return account.id
         }
-        return Self.only(accounts, in: raw)?.id
+        if case .one(let account) = subject(of: raw) { return account.id }
+        return nil
     }
 
-    /// 알림 글에 이름이 나오는 하나. 제목에서 먼저 찾는다.
-    private static func only(_ accounts: [Account], in raw: String) -> Account? {
-        let title = raw.components(separatedBy: "\n").first ?? ""
-        for part in [title, raw] {
-            let found = accounts.filter { account in account.aliases.contains { mentions($0, in: part) } }
-            if found.count == 1 { return found[0] }
+    private enum Subject { case one(Account), none, unclear }
+
+    /// 알림이 어느 카드·통장의 거래를 알리는지 글에서 찾는다. 제목을 먼저 보고, 끝번호를 이름보다 믿는다.
+    /// "가에서 나로 이체"의 나처럼 돈을 받는 쪽은 뺀다. 이 앱에 잇지 않은 통장이 분명하게 적혀 있으면 그것을 쓴다.
+    private func subject(of raw: String, linked: [Account] = []) -> Subject {
+        struct Hit { var account: Account; var range: NSRange; var isNumber: Bool; var isSource: Bool }
+        let sending = raw.range(of: "이체|송금|보냈|보내", options: .regularExpression) != nil
+            && raw.range(of: "입금|받았|받음|결제", options: .regularExpression) == nil
+        func hits(in part: String) -> [Hit] {
+            let text = part as NSString
+            var all: [Hit] = []
+            for account in accounts {
+                for name in account.aliases {
+                    guard let pattern = Self.pattern(name),
+                          let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { continue }
+                    for match in regex.matches(in: part, range: NSRange(location: 0, length: text.length)) {
+                        let range = match.range(at: 2), end = range.location + range.length
+                        let after = text.substring(from: end), before = text.substring(to: range.location)
+                        if sending, Self.isReceiver(before: before, after: after) { continue }
+                        all.append(Hit(account: account, range: range, isNumber: name.allSatisfy(\.isNumber),
+                                       isSource: after.range(of: "^[^가-힣A-Za-z\\n]{0,8}(통장|카드|은행|뱅크)?[^가-힣A-Za-z\\n]{0,8}에서", options: .regularExpression) != nil))
+                    }
+                }
+            }
+            // "한빛카드"에 "한빛"이 걸린 것은 뺀다.
+            return all.filter { hit in
+                !all.contains { $0.account.id != hit.account.id && $0.range.length > hit.range.length
+                    && NSIntersectionRange($0.range, hit.range).length == hit.range.length }
+            }
         }
-        return nil
+        func pick(_ hits: [Hit]) -> [Account] {
+            let numbers = hits.filter(\.isNumber), sources = hits.filter(\.isSource)
+            let best = !numbers.isEmpty ? numbers : !sources.isEmpty ? sources : hits
+            return accounts.filter { account in best.contains { $0.account.id == account.id } }
+        }
+        let lines = raw.components(separatedBy: "\n"), title = lines.first ?? ""
+        let top = hits(in: title), body = hits(in: lines.dropFirst().joined(separator: "\n"))
+        // 적힌 끝번호가 등록한 끝번호와 다르면 다른 통장이다.
+        let numbers = Self.endings(in: raw, skippingReceiver: sending)
+        func fits(_ account: Account) -> Bool {
+            let known = account.aliases.filter { $0.count == 4 && $0.allSatisfy(\.isNumber) }
+            return known.isEmpty || numbers.isEmpty || known.contains(where: numbers.contains)
+        }
+        let titled = pick(top), named = pick(body)
+        var found = titled.count == 1 ? titled : titled.isEmpty ? named : pick(top + body)
+        if titled.count == 1, named.count == 1, titled[0].id != named[0].id {
+            // 제목이 앱 이름뿐이고 본문에 다른 카드가 끝번호나 "에서"로 분명하면 본문이 맞다.
+            if !top.contains(where: \.isNumber), body.contains(where: { $0.isNumber || $0.isSource }) { found = named }
+            else if linked.count > 1, !top.contains(where: \.isNumber) { return .unclear }
+        }
+        if found.count == 1 {
+            guard fits(found[0]) else { return .unclear }
+            if linked.isEmpty || linked.contains(where: { $0.id == found[0].id }) { return .one(found[0]) }
+            // 잇지 않은 통장은 제목이나 끝번호, "에서"로 분명할 때만 따른다. 돈을 보낸 상대일 수도 있다.
+            let clear = titled.count == 1 || body.contains { $0.account.id == found[0].id && ($0.isNumber || $0.isSource) }
+            if clear { return .one(found[0]) }
+        } else if found.count > 1, linked.count != 1 { return .unclear }
+        if linked.count == 1, !fits(linked[0]) { return .unclear }
+        return .none
+    }
+
+    /// "나에게", "나(1234)로"처럼 뒤에 붙은 말이나 앞의 화살표로 받는 쪽인지 본다.
+    private static func isReceiver(before: String, after: String) -> Bool {
+        after.range(of: #"^(통장|카드|은행|뱅크)?[^가-힣A-Za-z\n]{0,10}(통장|계좌)?(으로|로|에게|께)"#, options: .regularExpression) != nil
+            || before.range(of: #"(→|->|⇒|▶) ?$"#, options: .regularExpression) != nil
+    }
+
+    /// "(1234)", "*1234"처럼 적힌 계좌·카드 끝번호.
+    private static func endings(in raw: String, skippingReceiver: Bool) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"[(\[*]([0-9]{4})(?![0-9,.]| ?원)"#) else { return [] }
+        let text = raw as NSString
+        return regex.matches(in: raw, range: NSRange(location: 0, length: text.length)).compactMap { match in
+            let after = text.substring(from: match.range.location + match.range.length)
+            if skippingReceiver, isReceiver(before: "", after: after) { return nil }
+            return text.substring(with: match.range(at: 1))
+        }
     }
 
     /// 낱말의 처음에 나올 때만 맞다고 본다. "사과"는 "사과나무"와 다르다. "여행통장"과 "여행 통장"은 같다.
     private static func mentions(_ name: String, in raw: String) -> Bool {
+        guard let pattern = pattern(name) else { return false }
+        return raw.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func pattern(_ name: String) -> String? {
         let name = name.filter { !$0.isWhitespace }
-        guard name.count >= 2 else { return false }
+        guard name.count >= 2 else { return nil }
         let letters = name.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: " ?")
         // 끝번호 "1234"가 "12345"나 "1,234원"에 맞으면 안 된다.
         let digits = name.allSatisfy(\.isNumber) ? "(?![0-9,.]| ?원)" : ""
-        let pattern = #"(^|[^가-힣A-Za-z0-9])"# + letters + digits
+        return #"(^|[^가-힣A-Za-z0-9])("# + letters + ")" + digits
             + #"(?=$|[^가-힣A-Za-z]|으?로|에서|은행|뱅크|카드|통장|머니|페이|상품권|이|가|을|를)"#
-        return raw.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static func sameName(_ a: String, _ b: String) -> Bool {

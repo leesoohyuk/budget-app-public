@@ -42,7 +42,7 @@ struct ShortcutSetupView: View {
             Section("누른 다음") { numbered(after) }
             if !linked.isEmpty {
                 Section { ForEach(linked, id: \.self) { link($0) } } header: { Text("연결한 앱") } footer: {
-                    Text("한 앱에 통장이 여럿이면 모두 고릅니다. 알림에 적힌 통장 이름이나 계좌 끝번호로 구별하므로, 카드·통장의 ‘알림 속 다른 이름’에 끝번호를 적어 두세요.")
+                    Text("한 앱에 카드나 통장이 여럿이면 모두 고릅니다. 다른 은행 것도 됩니다. 알림에 적힌 이름이나 끝번호로 구별하고 모르면 확인함에서 물으므로, 카드·통장의 ‘알림 속 다른 이름’에 끝번호를 적어 두세요.")
                 }
             }
             Section {

@@ -10,7 +10,7 @@ extension InboxItem {
         case .transfer: "내 통장끼리 옮긴 돈일 수 있어요"
         case .plan: "예정된 금액일 수 있어요"
         case .charge: "상품권 충전일 수 있어요"
-        case .account: "어느 통장인가요?"
+        case .account: "어느 카드·통장인가요?"
         case .balance: kind == .expense ? "놓친 상품권 결제가 있어요" : "상품권 잔액이 더 많아요"
         }
     }
@@ -154,7 +154,7 @@ struct InboxDetail: View {
         case .cardBill: "카드로 결제할 때 이미 지출로 셌다면, 카드값은 합계에서 빼야 두 번 세지 않습니다."
         case .transfer: "내 통장끼리 옮긴 돈은 지출이나 수입으로 세지 않습니다."
         case .plan: "맞으면 예정된 금액 대신 실제 금액으로 계산합니다."
-        case .account: "한 앱에 통장이 여럿인데 알림에 이름이나 끝번호가 없습니다. 고르면 그 통장의 규칙대로 기록합니다."
+        case .account: "알림만으로는 어느 카드·통장인지 확실하지 않습니다. 고르면 그 통장의 규칙대로 기록합니다. 다음부터 저절로 구별하려면 카드·통장의 ‘알림 속 다른 이름’에 알림에 적힌 이름이나 끝번호를 적어 두세요."
         case .charge: "충전은 지출로 세지 않고, 상품권을 쓸 때 셉니다."
         case .balance: "알림에 적힌 잔액과 가계부의 계산이 이만큼 다릅니다."
         }
