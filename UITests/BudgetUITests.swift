@@ -318,6 +318,9 @@ final class BudgetUITests: XCTestCase {
         shot("k2-both")
         app.buttons["단축어를 직접 만드는 순서"].firstMatch.tap()
         shot("k3-linked")
+        // 아래쪽을 보느라 화면이 내려가 있으면 버튼이 없으므로 맨 위로 올린다.
+        app.swipeDown(); app.swipeDown()
+        XCTAssertTrue(app.staticTexts["누른 다음"].waitForExistence(timeout: 10))
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex
             .first { $0.frame.width > 200 }?.tap()
         // 서명된 파일을 받아 아이폰의 "다음으로 열기" 메뉴에 단축어 앱이 나오는지 본다.
