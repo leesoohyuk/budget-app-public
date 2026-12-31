@@ -114,6 +114,15 @@ final class BudgetUITests: XCTestCase {
         shot("v4-entry")
     }
 
+    /// 등록용 이름은 영어지만 홈 화면에는 "가계부"로 보여야 한다.
+    func testHomeName() {
+        launch(["-reset"])
+        XCUIDevice.shared.press(.home)
+        let icon = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons["가계부"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        shot("n1-home")
+    }
+
     /// 만료가 가까우면 홈에 보이고, 알림을 켜면 실제로 예약되는지 본다.
     /// 이름 순서로 돌기 때문에, 가상 아이폰이 충분히 안정된 맨 마지막에 돈다.
     func testWeeklyExpiry() {

@@ -30,7 +30,8 @@ targets:
     info:
       path: Generated/App-Info.plist
       properties:
-        CFBundleDisplayName: 가계부
+        # AltStore가 이 이름으로 Apple에 등록하는데 한글은 지워져 설치가 실패한다. 폰에는 ko.lproj의 "가계부"가 보인다.
+        CFBundleDisplayName: Budget
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ko
@@ -53,7 +54,7 @@ targets:
     info:
       path: Generated/Widget-Info.plist
       properties:
-        CFBundleDisplayName: 가계부
+        CFBundleDisplayName: Widget
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ko

@@ -1,0 +1,2 @@
+/* 폰에 보이는 이름. 등록용 이름은 project.yml 에 영어로 둔다. */
+"CFBundleDisplayName" = "가계부";
