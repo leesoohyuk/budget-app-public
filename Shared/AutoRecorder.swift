@@ -419,9 +419,9 @@ extension LedgerData {
         if !app.isEmpty, lines.count > 1, accounts.contains(where: { $0.aliases.contains(lines[0].trimmingCharacters(in: .whitespaces)) }) {
             lines.removeFirst()
         }
-        let words = lines.joined(separator: "\n")
+        let content = lines.joined(separator: "\n")
         if parsed.isBankMove || kind == .income,
-           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: words) }) {
+           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: content) }) {
             return ask(.transfer, nil, "내 다른 통장 이름이 있음")
         }
 
