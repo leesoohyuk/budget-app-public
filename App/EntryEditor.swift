@@ -96,8 +96,7 @@ struct EntryEditor: View {
                 if !isNew {
                     DeleteRow("거래 지우기") { confirmDelete = true }
                         .ask("이 거래를 지울까요?", isPresented: $confirmDelete) {
-                            store.update { data in data.entries.removeAll { $0.id == draft.id } }
-                            dismiss()
+                            if store.update({ data in data.entries.removeAll { $0.id == draft.id } }) { dismiss() }
                         }
                 }
             }
@@ -176,7 +175,7 @@ struct EntryEditor: View {
         }
         if entry.kind == .income || entry.kind == .transfer { entry.categoryID = nil }
         if !plans.contains(where: { $0.id == entry.planID }) { entry.planID = nil }
-        store.update { data in
+        let done = store.update { data in
             if let index = data.entries.firstIndex(where: { $0.id == entry.id }) {
                 data.entries[index] = entry
             } else {
@@ -184,6 +183,6 @@ struct EntryEditor: View {
             }
             data.inbox.removeAll { $0.id == inboxID }
         }
-        if store.problem == nil { dismiss() }
+        if done { dismiss() }
     }
 }

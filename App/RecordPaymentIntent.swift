@@ -56,8 +56,8 @@ enum NoticeError: LocalizedError {
 enum NoticeRecorder {
     /// pretend 이면 가계부를 바꾸지 않고 표시만 시험한다.
     @discardableResult
-    static func run(_ text: String, account: String? = nil, app: String? = nil, hideAfter: Int = 0, pretend: Bool = false) async throws -> String {
-        let store = LedgerStore.shared
+    static func run(_ text: String, account: String? = nil, app: String? = nil, hideAfter: Int = 0, pretend: Bool = false,
+                    store: LedgerStore = .shared) async throws -> String {
         store.reloadIfNeeded()
         let now = Date()
         // 결제 알림은 짧다. 비정상적으로 긴 글이 앱을 멈추게 하지 않도록 자른다.
@@ -68,7 +68,7 @@ enum NoticeRecorder {
 
         var next = store.data
         let result = next.receive(text, account: account, app: app, at: now)
-        if !pretend, next != store.data, !store.update({ $0 = next }) { throw NoticeError.notSaved }
+        let saved = pretend || next == store.data || store.update { $0 = next }
         let after = BudgetEngine(data: next).summary(at: now)
 
         let parsed = PaymentParser.parse(
@@ -76,23 +76,25 @@ enum NoticeRecorder {
             fromWallet: next.accounts.contains { $0.role == .wallet && ($0.name == account || app.map($0.isLinked) == true) })
         let record = ProbeRecord(
             date: now, raw: result.status == .ignored ? PaymentParser.masked(text)
-                : parsed.amount == nil ? PaymentParser.maskedCodes(text) : text, amount: parsed.amount, kind: parsed.kind,
-            wasLocked: !UIApplication.shared.isProtectedDataAvailable, note: (pretend ? "시험: " : "") + result.note)
+                : parsed.amount == nil ? PaymentParser.maskedCodes(text) : PaymentParser.maskedAccounts(text), amount: parsed.amount, kind: parsed.kind,
+            wasLocked: !UIApplication.shared.isProtectedDataAvailable, note: !saved ? "가계부를 저장하지 못해 기록하지 못함. 직접 적어 주세요."
+                : (pretend ? "시험: " : "") + result.note)
         // 받은 기록은 점검용이라 실패해도 가계부 기록과 표시는 계속한다.
         try? ProbeStore.add(record)
+        guard saved else { throw NoticeError.notSaved }
         guard result.status != .ignored else { return result.note }
 
         let steps = PaymentAttributes.steps(result, before: before, after: after)
         let state = steps[steps.count - 1]
-        var display: String
+        var display: String, shown: Int?
         do {
-            display = try await PaymentDisplay.show(steps)
+            (display, shown) = try await PaymentDisplay.show(steps)
         } catch {
             display = "아일랜드 실패: \(error.localizedDescription)"
             display += await PaymentDisplay.notify(state) ? " → 알림으로 대체" : " → 알림도 실패"
         }
         try? ProbeStore.setDisplay(display, for: record.id)
-        if hideAfter > 0 { await PaymentDisplay.hide(after: hideAfter) }
+        if hideAfter > 0, let shown { await PaymentDisplay.hide(after: hideAfter, turn: shown) }
         return result.note
     }
 }
@@ -103,8 +105,8 @@ enum PaymentDisplay {
     private static var turn = 0
 
     /// 이미 떠 있으면 새로 만들지 않고 고쳐 쓴다. 두 번째를 시작하면 실패한다는 보고가 있다.
-    static func show(_ steps: [PaymentAttributes.ContentState]) async throws -> String {
-        guard let last = steps.last else { return "표시할 내용 없음" }
+    static func show(_ steps: [PaymentAttributes.ContentState]) async throws -> (String, turn: Int?) {
+        guard let last = steps.last else { return ("표시할 내용 없음", nil) }
         turn += 1
         let mine = turn
         // 동작 줄이기를 켰으면 마지막 모습만 보여준다.
@@ -128,7 +130,7 @@ enum PaymentDisplay {
                 await activity.update(content)
             }
         }
-        return current == nil ? "아일랜드 새로 시작" : "아일랜드 갱신"
+        return (current == nil ? "아일랜드 새로 시작" : "아일랜드 갱신", mine)
     }
 
     /// 홈 화면에서 움직임을 볼 수 있게 아일랜드만 미리 띄운다.
@@ -142,9 +144,8 @@ enum PaymentDisplay {
             attributes: PaymentAttributes(), content: ActivityContent(state: state, staleDate: nil), pushType: nil)
     }
 
-    /// 기다리는 동안 다른 결제가 왔다면 그 표시는 지우지 않는다.
-    static func hide(after seconds: Int) async {
-        let mine = turn
+    /// 보여주거나 기다리는 동안 다른 결제가 왔다면 그 표시는 지우지 않는다. mine 은 show 가 돌려준 번호다.
+    static func hide(after seconds: Int, turn mine: Int) async {
         try? await Task.sleep(for: .seconds(seconds))
         if mine == turn { await endAll() }
     }

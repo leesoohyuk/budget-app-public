@@ -25,7 +25,11 @@ extension LedgerStore {
             let url = URL.temporaryDirectory.appendingPathComponent(
                 arguments.contains("-save-fails") ? "no-such-folder/ledger.json" : "uitest-ledger.json")
             if arguments.contains("-reset") { try? FileManager.default.removeItem(at: url) }
-            let store = LedgerStore(url: url)
+            // 처음에는 저장되다가 화면을 쓰는 동안 저장이 안 되는 경우.
+            let folder = URL.temporaryDirectory.appendingPathComponent("vanishing"), breaks = arguments.contains("-save-breaks")
+            if breaks { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            defer { if breaks { try? FileManager.default.removeItem(at: folder) } }
+            let store = LedgerStore(url: breaks ? folder.appendingPathComponent("ledger.json") : url)
             if arguments.contains("-demo") { store.update { $0 = DemoData.make() } }
             if arguments.contains("-notices") { store.update { data in DemoData.notices.forEach { _ = data.receive($0) } } }
             if arguments.contains("-new-app") { store.update { _ = $0.receive("편의점에서 2,300원 결제했어요", app: "com.example.hanbit") } }
@@ -78,6 +82,7 @@ struct RootView: View {
             switch phase {
             case .active:
                 store.reloadIfNeeded()
+                store.refreshWidgets()
                 Task { await ExpiryReminder.schedule() }
                 #if DEBUG
                 DemoFeed.prepare()

@@ -1,3 +1,6 @@
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 import XCTest
 @testable import Budget
 
@@ -439,6 +442,16 @@ final class AutoRecorderTests: XCTestCase {
         XCTAssertEqual(old.version, LedgerData.currentVersion)
     }
 
+    func testLongNumbersAreMaskedButEndingsStay() {
+        let account = ["110", "222", "333444"].joined(separator: "-"), card = Array(repeating: "1234", count: 4).joined(separator: " ")
+        for number in [account, card, "11022233344", "123456"] {
+            XCTAssertEqual(PaymentParser.maskedAccounts("다라 (\(number)) 출금 5,500원"), "다라 (••••) 출금 5,500원", number)
+        }
+        for text in ["여행 통장 (1234)\n출금 14,000원 | 매점", "승인 15000원 2026-11-10 12:30", "₩15000 매점", "잔액 1,234,567원"] {
+            XCTAssertEqual(PaymentParser.maskedAccounts(text), text)
+        }
+    }
+
     /// 단축어 하나로 여러 앱의 알림을 받아도, 앱을 이어 두면 이름이 없는 알림도 맞는 통장으로 간다.
     func testNoticeAppLinksToAccount() throws {
         var data = LedgerData.starter()
@@ -490,6 +503,40 @@ final class AutoRecorderTests: XCTestCase {
             AskPopover.opensAbove(button: CGRect(x: 20, y: y, width: 90, height: 40), screen: screen, need: 190)
         }
         XCTAssertTrue(above(700)); XCTAssertTrue(above(250)); XCTAssertFalse(above(200)); XCTAssertFalse(above(100))
+    }
+
+    /// 가계부를 저장하지 못하면 단축어에 알리고, 받은 알림은 점검 기록에 남긴다.
+    @MainActor
+    func testUnsavedNoticeIsLogged() async {
+        let store = LedgerStore(url: URL.temporaryDirectory.appendingPathComponent("no-such-folder/ledger.json"))
+        do {
+            try await NoticeRecorder.run("한빛\n동네문구에서 4,300원 결제했어요", store: store)
+            XCTFail("저장하지 못했다고 알려야 한다")
+        } catch {}
+        XCTAssertTrue(store.data.entries.isEmpty)
+        XCTAssertEqual(ProbeStore.load().first?.amount, 4_300)
+        XCTAssertTrue(ProbeStore.load().first?.note?.contains("기록하지 못함") == true)
+    }
+
+    /// 앞 결제의 표시 시간이 끝나도 뒤 결제의 아일랜드는 남는다.
+    @MainActor
+    func testEarlierPaymentKeepsLaterIsland() async throws {
+        var data = LedgerData.starter()
+        let before = BudgetEngine(data: data).summary(at: Date())
+        let result = data.receive("동네카페에서 5,500원 결제했어요")
+        let steps = PaymentAttributes.steps(result, before: before, after: BudgetEngine(data: data).summary(at: Date()))
+        func alive() -> Bool { Activity<PaymentAttributes>.activities.contains { $0.activityState == .active } }
+        await PaymentDisplay.endAll()
+        let first = Task { try await PaymentDisplay.show(steps) }
+        try await Task.sleep(for: .milliseconds(100))
+        let second: Int?
+        do { second = try await PaymentDisplay.show(steps).turn } catch { throw XCTSkip("아일랜드를 띄울 수 없음: \(error)") }
+        let earlier = try await first.value.turn
+        await PaymentDisplay.hide(after: 0, turn: try XCTUnwrap(earlier))
+        XCTAssertTrue(alive(), "앞 결제가 뒤 결제의 표시를 지우면 안 된다")
+        await PaymentDisplay.hide(after: 0, turn: try XCTUnwrap(second))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(alive())
     }
 
     /// 단축어가 부르는 길을 그대로 지나가도 가계부에 한 번만 남는지 본다.

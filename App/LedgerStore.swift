@@ -34,6 +34,9 @@ final class LedgerStore {
         if !canSave { load() }
     }
 
+    /// 앱을 열면 위젯도 지금 금액으로 맞춘다. 단축어가 뒤에서 기록한 직후에는 위젯이 늦게 바뀔 수 있다.
+    func refreshWidgets() { WidgetCenter.shared.reloadAllTimelines() }
+
     private func load() {
         guard FileManager.default.fileExists(atPath: url.path) else {
             canSave = true

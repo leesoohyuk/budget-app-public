@@ -614,6 +614,37 @@ final class BudgetUITests: XCTestCase {
         XCTAssertEqual(app.textFields["amount"].value as? String, "5,500", "쓰던 내용은 남아야 한다")
     }
 
+    /// 지우기나 한꺼번에 바꾸기를 저장하지 못하면 창이 닫히지 않고 이유가 보여야 한다.
+    func testFailedChangesStayOpen() {
+        launch(["-demo", "-save-breaks"])
+        func confirmFailure(_ picture: String) {
+            let alert = app.alerts["확인해 주세요"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 8), "저장하지 못했다고 알려야 한다")
+            shot(picture)
+            alert.buttons["확인"].tap()
+        }
+        tab("내역")
+        tapRow("영화관")
+        app.buttons["거래 지우기"].firstMatch.tap()
+        let sure = app.buttons["지우기"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 5))
+        sure.tap()
+        confirmFailure("i5-delete-failed")
+        XCTAssertTrue(app.buttons["거래 지우기"].firstMatch.exists, "창이 남아 있어야 한다")
+        app.buttons["취소"].firstMatch.tap()
+
+        app.buttons["선택"].tap()
+        app.buttons["모두 선택"].tap()
+        app.buttons["분류"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["쇼핑"].waitForExistence(timeout: 5))
+        app.buttons["쇼핑"].tap()
+        app.buttons["바꾸기"].tap()
+        confirmFailure("i6-bulk-failed")
+        XCTAssertTrue(app.buttons["바꾸기"].exists, "창이 남아 있어야 한다")
+        app.buttons["취소"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["8개 선택"].firstMatch.waitForExistence(timeout: 5), "고른 거래도 그대로다")
+    }
+
     /// 빈 앱에서 시작해 수입, 지출, 하루 한도를 넣고 껐다 켜도 남는지 본다.
     func testFirstUseFlow() {
         launch(["-reset"])

@@ -189,12 +189,14 @@ struct EntriesView: View {
         .frame(maxWidth: .infinity).contentShape(Rectangle())
     }
 
-    private func apply(_ change: BulkChange, skipped: String = "") {
+    @discardableResult
+    private func apply(_ change: BulkChange, skipped: String = "") -> Bool {
         let ids = picked
         var changed = 0
-        guard store.update({ changed = $0.edit(ids, change) }) else { return }
+        guard store.update({ changed = $0.edit(ids, change) }) else { return false }
         finish()
         if changed < ids.count { message = "\(changed)개를 바꿨습니다. \(skipped) \(ids.count - changed)개는 그대로 두었습니다." }
+        return true
     }
 
     private func finish() {
@@ -224,7 +226,8 @@ private struct BulkCategory: View {
     @State private var choice: UUID?
     @State private var touched = false
     var count: Int
-    var done: (UUID?) -> Void
+    /// 저장했으면 true. 저장하지 못하면 고른 것을 그대로 두고 창을 닫지 않는다.
+    var done: (UUID?) -> Bool
 
     var body: some View {
         NavigationStack {
@@ -233,12 +236,13 @@ private struct BulkCategory: View {
                     CategoryPicker(selection: Binding(get: { touched ? choice : UUID() }, set: { choice = $0; touched = true }))
                 } footer: { Text("고른 거래 \(count)개의 분류를 바꿉니다. 다음부터 같은 가게는 이 분류로 넣습니다.") }
             }
+            .editorSheet()
             .navigationTitle("분류 바꾸기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("바꾸기") { dismiss(); done(choice) }.disabled(!touched)
+                    Button("바꾸기") { if done(choice) { dismiss() } }.disabled(!touched)
                 }
             }
         }
@@ -251,7 +255,7 @@ private struct BulkType: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choice: EntryType?
     var count: Int
-    var done: (EntryType) -> Void
+    var done: (EntryType) -> Bool
 
     var body: some View {
         NavigationStack {
@@ -265,12 +269,13 @@ private struct BulkType: View {
                 }
                 Section {} footer: { Text("고른 거래 \(count)개의 종류를 바꿉니다.") }
             }
+            .editorSheet()
             .navigationTitle("종류 바꾸기")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("바꾸기") { if let choice { dismiss(); done(choice) } }.disabled(choice == nil)
+                    Button("바꾸기") { if let choice, done(choice) { dismiss() } }.disabled(choice == nil)
                 }
             }
         }

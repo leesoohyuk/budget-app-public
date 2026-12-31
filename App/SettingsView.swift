@@ -332,14 +332,14 @@ struct RuleEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("저장") {
-                        store.update { data in
+                        let done = store.update { data in
                             if let index = data.rules.firstIndex(where: { $0.id == rule.id }) {
                                 data.rules[index] = rule
                             } else {
                                 data.rules.append(rule)
                             }
                         }
-                        if store.problem == nil { dismiss() }
+                        if done { dismiss() }
                     }
                     .disabled(!rule.isValid)
                 }

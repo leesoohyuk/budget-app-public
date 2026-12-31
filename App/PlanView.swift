@@ -157,8 +157,7 @@ struct PlanEditor: View {
                 if !isNew {
                     DeleteRow("지우기") { confirmDelete = true }
                         .ask("‘\(item.name)’을 지울까요?", detail: "연결된 거래는 남고 일반 거래로 계산됩니다.", isPresented: $confirmDelete) {
-                            store.update { $0.removePlan(item.id) }
-                            dismiss()
+                            if store.update({ $0.removePlan(item.id) }) { dismiss() }
                         }
                 }
             }
@@ -187,13 +186,13 @@ struct PlanEditor: View {
         next.name = trimmedName
         // 끝나는 날 당일까지 포함한다.
         next.end = item.repeats && hasEnd ? Calendar.current.startOfDay(for: end).addingTimeInterval(86_399) : nil
-        store.update { data in
+        let done = store.update { data in
             func put(_ list: inout [PlanItem]) {
                 if let index = list.firstIndex(where: { $0.id == next.id }) { list[index] = next } else { list.append(next) }
             }
             if kind == .income { put(&data.incomes) } else { put(&data.fixed) }
         }
-        if store.problem == nil { dismiss() }
+        if done { dismiss() }
     }
 }
 
@@ -236,8 +235,7 @@ struct GoalsEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("저장") {
-                        store.update { apply(to: &$0) }
-                        if store.problem == nil { dismiss() }
+                        if store.update({ apply(to: &$0) }) { dismiss() }
                     }
                 }
             }
@@ -321,8 +319,7 @@ struct CategoryEditor: View {
                 if !isNew {
                     DeleteRow("분류 지우기") { confirmDelete = true }
                         .ask("‘\(item.name)’ 분류를 지울까요?", detail: "이 분류의 거래는 미분류로 남습니다.", isPresented: $confirmDelete) {
-                            store.update { $0.removeCategory(item.id) }
-                            dismiss()
+                            if store.update({ $0.removeCategory(item.id) }) { dismiss() }
                         }
                 }
             }
@@ -344,13 +341,13 @@ struct CategoryEditor: View {
     private func save() {
         var next = item
         next.name = trimmedName
-        store.update { data in
+        let done = store.update { data in
             if let index = data.categories.firstIndex(where: { $0.id == next.id }) {
                 data.categories[index] = next
             } else {
                 data.categories.append(next)
             }
         }
-        if store.problem == nil { dismiss() }
+        if done { dismiss() }
     }
 }

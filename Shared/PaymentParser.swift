@@ -53,6 +53,13 @@ enum PaymentParser {
             of: #"(?<![0-9,.])[0-9]{4,}(?![0-9,.]| ?원)"#, with: "••••", options: .regularExpression)
     }
 
+    /// 금액을 읽은 알림에서 계좌번호나 카드번호처럼 긴 번호를 가린다. 통장을 구별하는 끝 네 자리와 금액은 남긴다.
+    static func maskedAccounts(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: #"(?<![0-9])(?!20[0-9]{2}-[01][0-9]-)[0-9*]{2,6}(-[0-9*]{2,8}){2,3}(?![0-9])|(?<![0-9])[0-9]{4}( [0-9*]{4}){3}(?![0-9])|(?<![0-9,.₩￦])[0-9]{5,}(?![0-9,.]| ?(원|KRW))"#,
+            with: "••••", options: .regularExpression)
+    }
+
     static func parse(_ raw: String, accountNames: [String] = [], fromWallet: Bool = false) -> ParsedPayment {
         // "₩5,500"과 "1만 5천원"도 "5,500원"처럼 읽는다.
         let all = spelledOut(raw.precomposedStringWithCanonicalMapping.replacingOccurrences(
