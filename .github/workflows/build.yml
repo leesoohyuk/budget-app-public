@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p q/Sources/Budget q/Tests/BudgetTests
           cp Shared/{LedgerModels,EntryType,CategoryGuess,BudgetEngine,PaymentParser,AutoRecorder,Voucher,LedgerFile}.swift App/DemoData.swift q/Sources/Budget/
-          cp Tests/{AutoRecorder,BudgetEngine,Allowance,NoticeType,Abuse,Review,DateAccount,ManyAccounts}Tests.swift q/Tests/BudgetTests/
+          cp Tests/{AutoRecorder,BudgetEngine,Allowance,NoticeType,Abuse,Review,DateAccount,ManyAccounts,RealShape}Tests.swift q/Tests/BudgetTests/
           sed -i 's/, .completeFileProtectionUntilFirstUserAuthentication//' q/Sources/Budget/LedgerFile.swift
           cat > q/Package.swift <<'SW'
           // swift-tools-version:5.9
