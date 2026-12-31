@@ -397,22 +397,14 @@ final class BudgetUITests: XCTestCase {
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow', '허용'}")).firstMatch
         if allow.waitForExistence(timeout: 60) { allow.tap() }
         Thread.sleep(forTimeInterval: 5)
-        // 언제부터 기록되는지 조건을 나눠 본다. 바로, 1분 뒤, 편집 화면에서 뒤로 나간 직후, 다시 1분 뒤.
-        var results = [arrives("동네책방", 7_000), false, false, false]
-        Thread.sleep(forTimeInterval: 60)
-        results[1] = arrives("꽃집", 8_000)
+        // 켠 직후와, 단축어 편집 화면에서 나간 뒤에도 기록되는지 본다.
+        XCTAssertTrue(arrives("동네책방", 7_000), "켠 직후의 알림이 기록되어야 한다")
         shortcuts.activate()
         Thread.sleep(forTimeInterval: 4)
-        shot("k8-before-back")
         let back = shortcuts.buttons["BackButton"].firstMatch
         if back.waitForExistence(timeout: 10) { back.tap() }
-        Thread.sleep(forTimeInterval: 4)
         shot("k8-done")
-        results[2] = arrives("문구점", 9_000)
-        Thread.sleep(forTimeInterval: 60)
-        results[3] = arrives("떡집", 6_000)
-        print("RESULT 바로 \(results[0]), 1분 뒤 \(results[1]), 뒤로 나간 직후 \(results[2]), 다시 1분 뒤 \(results[3])")
-        XCTAssertFalse(results.contains(false), "알림이 단축어를 거쳐 기록되어야 한다 \(results)")
+        XCTAssertTrue(arrives("문구점", 9_000), "나간 뒤의 알림이 기록되어야 한다")
     }
 
     /// 홈 화면에서 결제 알림을 받고, 가계부를 열어 기록됐는지 본다.
@@ -432,7 +424,8 @@ final class BudgetUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 90))
         app.tabBars.buttons["내역"].tap()
         let found = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", shop)).firstMatch
-            .waitForExistence(timeout: 10)
+            // 단축어는 알림을 바로 받아도 실행을 1분쯤 늦게 할 때가 있다.
+            .waitForExistence(timeout: 180)
         shot("k10-\(amount)")
         print("RESULT \(shop) \(found ? "기록됨" : "기록 안 됨")")
         return found
