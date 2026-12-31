@@ -414,8 +414,14 @@ extension LedgerData {
             return keep(plan.item.name, kind == .income ? .into : .out, "‘\(plan.item.name)’와 짝지음")
         }
         // 7. 내 다른 통장 이름이 나오면 이동일 수 있다.
+        // 모아 보는 앱의 제목이 은행 이름뿐이면 옮긴 곳이 아니라 어느 은행의 알림인지 적은 것이다.
+        var lines = raw.components(separatedBy: "\n")
+        if !app.isEmpty, lines.count > 1, accounts.contains(where: { $0.aliases.contains(lines[0].trimmingCharacters(in: .whitespaces)) }) {
+            lines.removeFirst()
+        }
+        let words = lines.joined(separator: "\n")
         if parsed.isBankMove || kind == .income,
-           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: raw) }) {
+           accounts.contains(where: { $0.id != source && source != nil && $0.role == nil && Self.mentions($0.name, in: words) }) {
             return ask(.transfer, nil, "내 다른 통장 이름이 있음")
         }
 
