@@ -46,6 +46,20 @@ final class RealShapeTests: XCTestCase {
         XCTAssertEqual(data.entries.last?.accountID, main)
     }
 
+    /// 등록하지 않은 카드는 다른 통장으로 넘겨짚지 않고 묻는다.
+    func testUnknownCardAsks() {
+        XCTAssertEqual(notice("가나페이\n8,250원 결제 완료\nHB 모두함께카드_체크 · game-shop\n보너스 포인트 적립 가능").status, .needsCheck)
+        XCTAssertEqual(data.inbox.last?.reason, .account)
+        XCTAssertEqual(data.inbox.last?.merchant, "game-shop")
+    }
+
+    /// 소식처럼 보여도 돈이 움직였으면 놓치지 않는다.
+    func testRealPaymentsAreNotNews() {
+        for text in ["가나뱅크카드 결제\n쿠폰 사용 5,000원 결제 완료", "가나뱅크 결제\n혜택 카드 결제 12500", "가나뱅크\n미션 식당 9,000원 결제"] {
+            XCTAssertNotEqual(notice(text).status, .ignored, text)
+        }
+    }
+
     func testMonthlyTransferWithArrow() {
         data.fixed = [PlanItem(name: "데이트통장", amount: 100_000, day: 10, start: now)]
         XCTAssertEqual(notice("입출금\n100,000원 출금 | 내 가나뱅크 통장 → 데이트통장").status, .recorded)

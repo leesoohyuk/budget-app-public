@@ -223,13 +223,17 @@ extension LedgerData {
             }
         }
 
-        // 매달 넣는 돈처럼 고정 지출 이름과 금액이 맞으면 어느 통장에서 나갔는지 몰라도 된다.
-        if unsure, kind == .expense, parsed.isBankMove, parsed.amount != nil,
+        // 매달 내 다른 통장에 넣는 돈처럼 고정 지출 이름과 금액이 맞으면, 내 돈끼리 옮긴 것이거나 어디서 나갔는지 몰라도 된다.
+        if unsure || parsed.looksLikeTransfer, parsed.isBankMove || parsed.looksLikeTransfer,
+           kind == .expense, !parsed.isIncoming, !raw.contains("취소"), parsed.amount != nil,
            let plan = engine.summary(at: now).fixed.first(where: {
                ($0.actual ?? 0) == 0 && $0.item.amount == entry.amount && Self.mentions($0.item.name, in: raw)
+                   && account(source)?.name != $0.item.name
            }) {
             entry.planID = plan.id
-            entry.accountID = plan.item.accountID
+            entry.accountID = source ?? plan.item.accountID
+            entry.bankMove = true
+            entry.type = entry.type ?? .sent
             return keep(plan.item.name, .out, "‘\(plan.item.name)’와 짝지음")
         }
         if unsure, let amount = parsed.amount ?? parsed.amounts.max() {
@@ -667,7 +671,8 @@ extension LedgerData {
     /// "가에서 나로 이체"의 나처럼 돈을 받는 쪽은 뺀다. 이 앱에 잇지 않은 통장이 분명하게 적혀 있으면 그것을 쓴다.
     private func subject(of raw: String, linked: [Account] = []) -> Subject {
         struct Hit { var account: Account; var range: NSRange; var isNumber: Bool; var isSource: Bool }
-        let sending = raw.range(of: "이체|송금|보냈|보내", options: .regularExpression) != nil
+        let incoming = raw.range(of: "입금|받았|받음", options: .regularExpression) != nil
+        let sending = raw.range(of: "이체|송금|보냈|보내|출금", options: .regularExpression) != nil
             && raw.range(of: "입금|받았|받음|결제", options: .regularExpression) == nil
         func hits(in part: String) -> [Hit] {
             let text = part as NSString
@@ -680,6 +685,8 @@ extension LedgerData {
                         let range = match.range(at: 2), end = range.location + range.length
                         let after = text.substring(from: end), before = text.substring(to: range.location)
                         if sending, Self.isReceiver(before: before, after: after) { continue }
+                        // "김하늘 → 내 통장" 입금이면 화살표 앞이 보낸 쪽이다.
+                        if incoming, !sending, after.range(of: #"^( ?통장| ?카드| ?계좌)?[^가-힣A-Za-z\n]{0,10}(→|->|⇒|▶)"#, options: .regularExpression) != nil { continue }
                         all.append(Hit(account: account, range: range, isNumber: name.allSatisfy(\.isNumber),
                                        isSource: after.range(of: "^[^가-힣A-Za-z\\n]{0,8}(통장|카드|은행|뱅크)?[^가-힣A-Za-z\\n]{0,8}에서", options: .regularExpression) != nil))
                     }

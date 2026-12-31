@@ -103,6 +103,8 @@ enum PaymentParser {
         // "카드 사용 패턴을 분석했어요"처럼 숫자도 없고 돈이 오갔다는 말도 없는 소식.
         if amounts.isEmpty, !matches(text, "[0-9]|결제|승인|출금|입금|이체|송금|취소|환불|보냈|충전") { return ignored }
 
+        if isNews(text, amounts) { return ignored }
+
         // "출금 가능 금액 50,000원"처럼 얼마 남았는지만 알리는 글.
         if isHelp(text), !moved(text) { return ignored }
 
@@ -291,6 +293,16 @@ enum PaymentParser {
             || matches(text, #"원 ?이상|최대 ?[0-9]|원[^\n]{0,8}(받기|받으러)"#)
     }
 
+    /// 제목은 "카드 결제"여도 복권, 보상, 혜택, 소비 분석만 알리는 글. 끝난 거래나 읽지 못한 금액이 있으면 소식으로 보지 않는다.
+    private static func isNews(_ text: String, _ amounts: [Int]) -> Bool {
+        if matches(text, #"(결제|승인|출금|입금|이체|송금|취소|환불)[이가을를]? ?(했|됐|되었|하였|완료)"#) { return false }
+        if matches(text, #"쓴 카테고리|(소비|지출) ?(분석|카테고리|리포트)"#) { return true }
+        guard amounts.isEmpty, matches(text, "복권|보상|미션|응모|혜택|쿠폰|할인") else { return false }
+        let rest = text.replacingOccurrences(
+            of: #"[0-9][0-9,]* ?원 ?(중복 ?)?(할인|적립|캐시백|쿠폰)"#, with: " ", options: .regularExpression)
+        return !matches(rest, "[0-9]{3,}|[0-9],[0-9]{3}")
+    }
+
     /// 알림 끝에 붙는 문의나 취소 방법 안내.
     private static func isHelp(_ text: String) -> Bool {
         matches(text, noCancel) || matches(text, #"취소(하려면|하시려면|를 원|는 )|문의|고객센터|본인이 아니|본인 거래가 아니|(출금|이체|송금|결제|사용|이용) ?가능 ?(금액|액|한도)"#)
@@ -368,6 +380,9 @@ enum PaymentParser {
         }
         var withoutMoney = text.replacingOccurrences(
             of: #"\([^()\n]*(예정|할인|적립|사용)[^()\n]*\)|이번 ?달 첫|(?:USD|JPY|EUR|CNY|GBP|US\$|\$|¥|€) ?[0-9][0-9,.]*|[0-9][0-9,]* ?원[가-힣]?"#, with: " ", options: .regularExpression)
+        // "우리동네카드_체크 · 가게"의 앞쪽은 낸 카드다.
+        withoutMoney = withoutMoney.replacingOccurrences(
+            of: #"(?m)^[^\n·|]*카드[^\n·|]* · (?=[^\n]*[가-힣A-Za-z])"#, with: "", options: .regularExpression)
         // 제목의 "여행 통장💜 (1234)"나 내 통장 이름은 가게가 아니다.
         withoutMoney = withoutMoney.replacingOccurrences(
             of: #"(?m)^[^\n|(]*\([0-9*]{3,}\) *$"#, with: " ", options: .regularExpression)
