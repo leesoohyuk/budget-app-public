@@ -123,6 +123,15 @@ jobs:
           esac
           xcrun simctl boot "$ID"
           xcrun simctl bootstatus "$ID" | tail -1
+          # 처음 켤 때 언어 설정이 덮여 영어로 뜰 때가 있다. 그러면 켜진 상태에서 넣고 한 번 다시 켠다.
+          case "$SUITES" in *Shortcut*|*VideoScenes*)
+            if ! xcrun simctl spawn "$ID" defaults read -g AppleLanguages | head -2 | grep -q ko; then
+              echo "한국어가 아니라 다시 켬"
+              xcrun simctl spawn "$ID" defaults write -g AppleLanguages -array ko-KR en-US
+              xcrun simctl spawn "$ID" defaults write -g AppleLocale -string ko_KR
+              xcrun simctl shutdown "$ID"; xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" | tail -1
+            fi ;;
+          esac
           xcrun simctl spawn "$ID" defaults read -g AppleLanguages || true
           # 켠 직후의 뒷작업이 줄기를 최대 2분 기다린다. 줄지 않아도 테스트는 시작한다.
           for i in 1 2 3 4 5 6 7 8; do
