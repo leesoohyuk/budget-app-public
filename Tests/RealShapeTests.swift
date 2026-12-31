@@ -67,6 +67,25 @@ final class RealShapeTests: XCTestCase {
         XCTAssertEqual(data.entries.last?.accountID, main)
     }
 
+    /// 통장 별명에 띄어쓰기나 그림 문자가 있어도 같은 이름이다. 받은 쪽 은행의 알림까지 와도 한 번만 센다.
+    func testMonthlyTransferToNickname() {
+        data.rules = [ExclusionRule(accountID: dating, direction: .outgoing, action: .exclude),
+                      ExclusionRule(accountID: dating, direction: .incoming, action: .ignore)]
+        data.accounts[2].keywords = "1234"
+        data.toggle(app: pay, dating)
+        for text in ["입출금\n100,000원 출금 | 내 가나뱅크 통장 → 데이트 통장💜", "입출금\n100,000원 출금 | 내 가나뱅크 통장 → 데이트 통장 💜",
+                     "송금 완료\n데이트 통장💜으로 100,000원을 보냈어요"] {
+            data.entries = []
+            data.inbox = []
+            data.fixed = [PlanItem(name: "데이트통장", amount: 100_000, day: 10, start: now)]
+            XCTAssertEqual(notice(text).status, .recorded, text)
+            XCTAssertEqual(data.entries.last?.planID, data.fixed[0].id, text)
+            XCTAssertEqual(notice("데이트 통장💜 (1234)\n입금 100,000원 | 홍길동", pay).status, .ignored)
+            XCTAssertEqual(data.entries.count, 1, text)
+            XCTAssertTrue(data.inbox.isEmpty, text)
+        }
+    }
+
     /// 페이 앱은 어느 카드로 냈는지 적지 않는다. 카드가 하나면 그 카드로, 여럿이면 묻는다.
     func testPayWithoutCardName() {
         let text = "결제가 완료되었어요\n주식회사 바람에서 30,000원을 결제했어요."
