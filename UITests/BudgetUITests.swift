@@ -309,6 +309,13 @@ final class BudgetUITests: XCTestCase {
         shot("k2-pick")
         app.buttons["다라뱅크"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["연결한 앱"].waitForExistence(timeout: 5))
+        // 한 앱에 통장을 하나 더 잇는다.
+        tapRow("com.example.hanbit")
+        XCTAssertTrue(app.buttons["한빛"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["한빛"].firstMatch.tap()
+        let both = app.buttons.matching(NSPredicate(format: "label CONTAINS '한빛, 다라뱅크'")).firstMatch
+        XCTAssertTrue(both.waitForExistence(timeout: 5), "두 통장이 함께 이어져야 한다")
+        shot("k2-both")
         app.buttons["단축어를 직접 만드는 순서"].firstMatch.tap()
         shot("k3-linked")
         app.buttons.matching(NSPredicate(format: "label == %@", "단축어 설정")).allElementsBoundByIndex

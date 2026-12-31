@@ -75,8 +75,8 @@ struct ShortcutSetupView: View {
             HStack {
                 Text(app).foregroundStyle(Color.primary)
                 Spacer()
-                Text(names.isEmpty ? "안 정함" : names.joined(separator: ", ")).foregroundStyle(.secondary)
-                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+                Text(names.isEmpty ? "안 정함" : names.joined(separator: ", ")).foregroundStyle(Color.secondary).multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Color.secondary)
             }
             .contentShape(Rectangle())
         }
